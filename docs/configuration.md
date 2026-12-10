@@ -1,0 +1,79 @@
+# Configuration
+
+Settings come from three places, later ones winning:
+
+1. built-in defaults,
+2. environment variables (container settings),
+3. the Settings page, saved to `/config/settings.json`.
+
+`MM_PROVIDER`, `MM_FAKE_CATALOG`, `MM_AUTH_*` and `UMASK` are environment-only and are never saved to the file.
+
+## Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MM_SOURCE_DIRS` | `/media/incoming` | incoming folders, comma separated |
+| `MM_MOVIES_DIR` | `/media/movies` | movie library |
+| `MM_TV_DIR` | `/media/tv` | TV library |
+| `MM_CONFIG_DIR` | `/config` | where settings, login and history live |
+| `MM_MODE` | `move` | `move`, `hardlink` or `copy` |
+| `MM_MOVIE_PROVIDER` | `auto` | `tmdb`, `tvdb`, `trakt`, `omdb`, `anilist` |
+| `MM_TV_PROVIDER` | `auto` | `tmdb`, `tvdb`, `tvmaze`, `trakt`, `omdb`, `anilist` |
+| `MM_PROVIDER` | `auto` | force one site for both; `fake` is the offline demo catalog |
+| `MM_FAKE_CATALOG` | | JSON catalog for the offline demo (used only when no real site is set up) |
+| `TMDB_API_KEY` | | TMDB v3 key or v4 read token |
+| `TVDB_API_KEY`, `TVDB_PIN` | | TheTVDB key, and subscriber PIN for user-supported keys |
+| `TRAKT_CLIENT_ID` | | Trakt app Client ID |
+| `OMDB_API_KEY` | | OMDb key |
+| `FANART_API_KEY` | | Fanart.tv personal or project key |
+| `MM_LANGUAGE` | `en-US` | language for titles, plots and artwork where the site supports it |
+| `MM_AUTH_USER`, `MM_AUTH_PASSWORD` | | set the login from the environment instead of the first-run page |
+| `MM_AUTH_DISABLED` | | `1` turns login off (only behind a proxy that does its own login) |
+| `UMASK` | `002` | permissions of files the app creates (`002`: group-writable) |
+
+Keys entered in Settings are stored in `/config/settings.json` (readable only by the app's user) and shown
+masked as "set". They are never sent anywhere except to their own site.
+
+## Naming templates
+
+Templates are paths relative to the library, without the extension. Default:
+
+| Kind | Template | Result |
+|---|---|---|
+| Movie | `{title} ({year})/{title} ({year})` | `The Matrix (1999)/The Matrix (1999).mkv` |
+| Episode | `{show} ({year})/Season {season:02d}/{show} - S{season:02d}E{episode} - {episode_title}` | `Severance (2022)/Season 01/Severance - S01E01 - Good News About Hell.mkv` |
+
+Fields: movies `{title}`, `{year}`; episodes `{show}`, `{year}` (first-aired year), `{season}`, `{episode}`
+(already zero-padded; multi-episode files give `01-E02`), `{episode_title}`. Python format specs such as
+`{season:02d}` work. Titles are made safe for Windows and SMB shares: `:` becomes ` -`, `/` becomes `-`, and `<>"\|?*` are removed. A movie
+split into parts gets ` - part1`, ` - part2`; extras go to `featurettes/`, `trailers/` and so on.
+
+Keep the default if you use Plex, Jellyfin, Emby or Kodi: it is the layout they all read.
+
+## Login
+
+The first visit asks for a user name and a password (at least 8 characters). It is stored as a salted PBKDF2 hash
+in `/config/auth.json`; sessions are signed cookies that last 30 days, and repeated wrong passwords are slowed
+down. Reset it from the NAS shell:
+
+```sh
+docker exec -it mediamgr mediamgr set-password admin
+```
+
+Changing the password signs out every other session.
+
+## Files in /config
+
+| File | What |
+|---|---|
+| `settings.json` | everything changed in the Settings page, keys included |
+| `auth.json`, `session.key` | the login hash and the cookie signing key |
+| `history.jsonl` | one line per sort, used by History and Undo |
+
+Back up this folder with the rest of your app data. Never commit it to git (the repo's `.gitignore` excludes it).
+
+## Permissions
+
+The container runs as the user in `user:` (568:568 by default, the TrueNAS `apps` user). That user must be able
+to read and delete in the incoming folder (for moves) and write in both libraries. New files get the group of the
+folder and, with `UMASK=002`, are group-writable, so a media server in the same group can read them.

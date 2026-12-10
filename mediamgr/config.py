@@ -55,6 +55,10 @@ class Settings:
         data = asdict(self)
         data.pop("provider", None)  # MM_PROVIDER is an environment-only override; never pin it in the file
         self.settings_file.write_text(json.dumps(data, indent=2))
+        try:
+            os.chmod(self.settings_file, 0o600)  # holds API keys
+        except OSError:
+            pass
 
     def update(self, changes: dict) -> None:
         for key, value in changes.items():

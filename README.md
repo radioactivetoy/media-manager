@@ -1,5 +1,7 @@
 # Media Manager
 
+**Docs:** [Installation](docs/installation.md) · [User guide](docs/user-guide.md) · [Configuration](docs/configuration.md) · [Metadata sites](docs/metadata-sites.md) · [Command line](docs/cli.md) · [Troubleshooting](docs/troubleshooting.md) · [Development](docs/development.md)
+
 Sorts downloaded movies and TV episodes into a clean library. You browse your incoming folder in a web page,
 check what each file was matched to, and press **Sort**: the video is renamed and moved (or hardlinked/copied)
 together with its subtitles and bonus videos, and a Kodi/Jellyfin `.nfo` file plus poster and fanart are written
@@ -41,8 +43,8 @@ This is the layout Plex, Jellyfin, Emby and Kodi all read. The naming templates 
    using the release folder name when the file name is poor (`sparks-madmax720.mkv`). Samples, `incomplete/`
    folders, `.part`/`.!qB` files and junk are ignored; RAR releases are flagged for extracting.
 2. **Match**: the title is searched on the metadata site and the best hit gets a confidence score. Matches of
-   80% or more are pre-selected; the rest wait for you to confirm or pick another title. Picking a title for one
-   episode applies it to the other files of the same show.
+   80% or more are pre-selected; the rest wait for you to confirm or pick another title. Picking a different title for one
+   episode moves the rest of that show with it.
 3. **Sort**: the plan is shown first (where each file goes). Nothing is overwritten: if the library already has
    the file, or another copy of the same movie or episode, that item is skipped with a warning.
 
@@ -112,7 +114,8 @@ hardlinks work, so a torrent can keep seeding the original while the library get
 | `MM_AUTH_DISABLED` | | `1` turns the login off |
 | `UMASK` | `002` | permissions of created files |
 
-Anything changed in the Settings page is saved to `/config/settings.json` and wins over the environment.
+Anything changed in the Settings page is saved to `/config/settings.json` and wins over the environment
+(except `MM_PROVIDER`, `MM_AUTH_*` and `UMASK`, which are environment-only).
 
 ## Command line
 
@@ -147,7 +150,7 @@ MM_PROVIDER=fake MM_FAKE_CATALOG=test-media/catalog.json mediamgr serve --port 8
 `tools/gen_test_media.py` builds about 100 torrent-style and hand-named files with an `expected.json` answer key
 (see `tools/README-test-media.md`).
 
-## Known gaps in this first version
+## Known gaps in this version
 
 - Anime with absolute episode numbers is treated as season 1 (matches AniList); for TMDB/TheTVDB seasons, set the
   season and episode by hand with Edit on that file.

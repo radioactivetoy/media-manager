@@ -1,0 +1,75 @@
+# User guide
+
+## The page
+
+- **Top bar:** Sort, History and Settings, the sites in use (click it to change them), and Sign out.
+- **Folders pane (left):** your incoming folders (*Incoming*) and both libraries as a tree. The number after a
+  folder is how many videos are in it and below it. Folders with no videos are hidden unless you tick *show
+  empty*. Drag the pane's edge to resize it.
+- **Results pane (right):** the selected folder, the **Scan** button and, after a scan, everything found.
+
+## Scan
+
+Pick a folder in the tree and press **Scan**. *Include subfolders* (on by default) also looks inside every folder
+below. Each video is read from its file name, or from its release folder's name when the file name is poor.
+Samples, `incomplete` folders, unfinished downloads and junk are skipped. Compressed (RAR) releases are listed
+at the top: extract them, then scan again.
+
+Each title is then searched on the metadata site and gets a match score. Titles at 80% or more are ticked for
+sorting; lower ones wait for you.
+
+## Filters and views
+
+The bar above the results has:
+
+- **Filters:** All, Ready (good match), Check (unsure match), Not found, Sorted. The box next to them filters by
+  title or file name.
+- **Views** (your browser remembers the choice):
+  - **List**: one compact row per title with thumbnail, site, match score and destination. TV shows and movies
+    with several files fold out to their episodes or files; click the row or its arrow. Episodes are grouped by
+    season when there's more than one. *Expand all / Collapse all* opens or closes every row, and the header
+    checkbox selects everything shown.
+  - **Details**: a card per title with poster, plot, destination and every file with its new name.
+  - **Posters**: an artwork wall. Click a poster to open its details; tick its corner to select it.
+- **Sort controls:** how many files are selected, the action (Move, Hardlink, Copy) and **Sort selected**.
+
+## Fix a match
+
+- **Change** (on a title) searches again for the whole title. You can change the type (movie or TV), the site,
+  the search text and the year, then click the right result.
+- **Edit** (on one file) fixes just that file. Pick the same show and set the season and episode numbers to fix
+  numbering. Pick a different show and the other files that had the same match move with it, so a show never
+  splits into two rows.
+- **Search** appears on titles that weren't found.
+
+## Details
+
+**Details** shows everything gathered before you sort: plot, year, IDs on each site, ratings, the episode data
+for that file, all artwork found (with a note when artwork is missing and why), the exact files that will be
+written, and the `.nfo` text.
+
+## Sort
+
+Tick what you want (per title or per file) and press **Sort selected**. For each video the app writes:
+
+- the renamed video, plus its subtitles (`.en.srt`, `.es.srt`) and bonus videos (featurettes, trailers);
+- a `.nfo` file for Kodi/Jellyfin/Emby (movie, show and episode);
+- poster and fanart, season posters, episode thumbnails, and from Fanart.tv clear logo, clear art, banner and
+  landscape images.
+
+Nothing is overwritten. If the library already has that file, or another copy of the same movie or episode in
+the same batch, it is skipped with a warning.
+
+**Move** renames the file into the library. **Hardlink** keeps the original for seeding and adds a second name
+in the library at no extra space (only on the same disk; otherwise it copies). **Copy** leaves the original.
+
+## History and undo
+
+**History** lists every sort with its files. **Undo** puts the files back where they came from and removes the
+metadata and artwork it created (and folders left empty).
+
+## Settings
+
+Folders, default action, the site for movies and for TV, the site keys, language, `.nfo` and artwork on/off,
+naming templates and the smallest video size to consider. **Check keys** tests every key you entered and says
+in plain words which ones work. The password can be changed at the bottom. See [Configuration](configuration.md).
