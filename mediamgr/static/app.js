@@ -505,10 +505,16 @@ function showResults(list) {
 }
 async function choose(m) {
   const items = [...dialogItems];
-  // A title picked for one file also goes to other unsorted, unsure files detected with the same name.
-  if (items.length === 1) {
-    const t = items[0].guess.title.toLowerCase();
-    state.items.forEach((o) => { if (!items.includes(o) && o.result?.status !== "done" && o.guess.title.toLowerCase() === t && (!o.match || o.confidence < state.threshold)) items.push(o); });
+  // A new title picked for one file also goes to its siblings: files that had the same match before
+  // (same show or movie, maybe from another site) and unsure files detected with the same name.
+  // Picking the same title again only renumbers that one file.
+  const same = (a, b) => a && b && a.provider === b.provider && String(a.id) === String(b.id);
+  if (items.length === 1 && !same(items[0].match, m)) {
+    const old = items[0].match, t = items[0].guess.title.toLowerCase();
+    state.items.forEach((o) => {
+      if (items.includes(o) || o.result?.status === "done") return;
+      if ((old && same(o.match, old)) || (o.guess.title.toLowerCase() === t && (!o.match || o.confidence < state.threshold))) items.push(o);
+    });
   }
   items.forEach((it) => { it.match = m; it.confidence = 1; it.selected = true; it.error = null; it.result = null; it.plan = null; });
   if (dialogItems.length === 1 && m.kind === "tv") {
