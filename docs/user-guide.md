@@ -77,6 +77,23 @@ the same batch, it is skipped with a warning.
 **Move** renames the file into the library. **Hardlink** keeps the original for seeding and adds a second name
 in the library at no extra space (only on the same disk; otherwise it copies). **Copy** leaves the original.
 
+## Data already in a folder (Local files)
+
+Folders that already have Kodi-style `.nfo` files and pictures (from this app, Kodi, Jellyfin, Emby or
+tinyMediaManager) are read as **Local files**: title, year, plot, IDs, poster, fanart, logos, season posters and
+episode data.
+
+- **Library folders:** scanning *Movies library* or *TV library* shows that local data by default, marked
+  *In library*, and nothing is ticked. To replace it, use **Change**, pick a site and a result, tick the title
+  and press **Sort selected**: the video stays where it is (or is renamed if the name changes) and its `.nfo`
+  files and pictures are overwritten. You can also just pick other pictures in Details and sort to write them.
+  The files that were there are kept in `/config/backup`, so **Undo** in History puts them back.
+- **Incoming folders:** files are still matched online as usual. If the folder has an `.nfo` for the video,
+  **Change** offers *Local files (already in the folder)*; picking it sorts the video with that folder's own
+  `.nfo` (copied as is) and pictures.
+
+Scene release notes (`.nfo` files that aren't XML) are ignored.
+
 ## History and undo
 
 **History** lists every sort with its files. **Undo** puts the files back where they came from and removes the

@@ -154,7 +154,8 @@ class Organizer:
             plan.ops.append(Op("extra", str(folder / e["type"] / naming.clean(ep.name)), src=str(ep)))
         if self.s.write_nfo:
             nfo_dst = dst.with_suffix(".nfo") if not job.get("part") else folder / "movie.nfo"
-            plan.ops.append(Op("nfo", str(nfo_dst), content=nfo.movie_nfo(m), shared=bool(job.get("part"))))
+            content = Path(job["id"]).read_bytes() if job["provider"] == "local" else nfo.movie_nfo(m)
+            plan.ops.append(Op("nfo", str(nfo_dst), content=content, shared=bool(job.get("part"))))
         if self.s.download_images:
             for kind, url in (("poster", m.poster_url), ("fanart", m.fanart_url), *m.extra_art.items()):
                 if url:
@@ -196,8 +197,13 @@ class Organizer:
         plan.ops.append(Op("video", str(dst), src=str(src)))
         self._subs(job, src, dst, plan.ops)
         if self.s.write_nfo:
-            plan.ops.append(Op("nfo", str(dst.with_suffix(".nfo")), content=nfo.episode_nfo(show, metas)))
-            plan.ops.append(Op("nfo", str(show_root / "tvshow.nfo"), content=nfo.show_nfo(show), shared=True))
+            ep_nfo, show_nfo = nfo.episode_nfo(show, metas), nfo.show_nfo(show)
+            if job["provider"] == "local":  # copy the folder's own files rather than rebuilding them
+                own = src.with_suffix(".nfo")
+                ep_nfo = own.read_bytes() if own.is_file() else ep_nfo
+                show_nfo = (Path(job["id"]) / "tvshow.nfo").read_bytes()
+            plan.ops.append(Op("nfo", str(dst.with_suffix(".nfo")), content=ep_nfo))
+            plan.ops.append(Op("nfo", str(show_root / "tvshow.nfo"), content=show_nfo, shared=True))
         if self.s.download_images:
             for kind, url in (("poster", show.poster_url), ("fanart", show.fanart_url), *show.extra_art.items()):
                 if url:
@@ -234,6 +240,16 @@ class Organizer:
     def execute(self, plan: Plan, mode: str | None = None) -> dict:
         mode = mode or self.s.mode
         done, warnings = [], list(plan.warnings)
+        refresh = bool(plan.job.get("refresh"))
+        entry_id = uuid.uuid4().hex[:12]
+        backup_dir = Path(self.s.config_dir) / "backup" / entry_id
+
+        def replace(old: Path):
+            """Keep a copy of a file we are about to overwrite or remove, so undo can put it back."""
+            backup = backup_dir / f"{len(done)}-{old.name}"
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(old, backup)
+            done.append({"kind": "backup", "action": "replaced", "dst": str(old), "backup": str(backup)})
         if plan.conflict:
             return {"status": "skipped", "title": plan.title, "target": plan.target, "warnings": warnings, "ops": []}
         provider = self.providers.get(plan.provider)
@@ -249,19 +265,36 @@ class Organizer:
                     action = self._transfer(Path(op.src), dst, mode)
                     done.append({"kind": op.kind, "action": action, "src": op.src, "dst": str(dst)})
                 elif op.kind == "nfo":
-                    if dst.exists() and op.shared:
-                        continue
+                    existed = dst.exists()
+                    if existed:
+                        if dst.read_bytes() == op.content or (op.shared and not refresh):
+                            continue
+                        replace(dst)  # undo puts the old one back
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     dst.write_bytes(op.content)
-                    done.append({"kind": "nfo", "action": "created", "dst": str(dst), "shared": op.shared})
+                    if not existed:
+                        done.append({"kind": "nfo", "action": "created", "dst": str(dst), "shared": op.shared})
                 elif op.kind == "image":
-                    if any(dst.with_suffix(x).exists() for x in (".jpg", ".png", ".webp")):
+                    olds = [dst.with_name(dst.name + x) for x in (".jpg", ".png", ".webp")]
+                    olds = [o for o in olds if o.exists()]
+                    if op.url.startswith("local://") and any(_same_file(op.url[8:], o) for o in olds):
+                        continue  # the folder's own picture, already in place
+                    if olds and not refresh:
                         continue
-                    data = provider.image(op.url)
+                    data = self.providers.image(op.url, plan.provider)
                     out = dst.with_name(dst.name + _image_ext(data))
+                    if any(o.read_bytes() == data for o in olds):
+                        continue
+                    for o in olds:
+                        replace(o)
+                        if o != out:
+                            o.unlink()
                     out.parent.mkdir(parents=True, exist_ok=True)
                     out.write_bytes(data)
-                    done.append({"kind": "image", "action": "created", "dst": str(out), "shared": op.shared})
+                    if out not in olds:
+                        # a refresh's new picture is undone like any other file, even in a shared folder
+                        done.append({"kind": "image", "action": "created", "dst": str(out),
+                                     "shared": op.shared and not refresh})
             except ProviderError as e:
                 warnings.append(str(e))
             except OSError as e:
@@ -269,7 +302,7 @@ class Organizer:
                     return {"status": "error", "title": plan.title, "target": plan.target,
                             "warnings": warnings + [f"{e.strerror}: {op.src}"], "ops": done}
                 warnings.append(f"{op.kind} {dst.name}: {e.strerror}")
-        entry = {"id": uuid.uuid4().hex[:12], "time": time.time(), "mode": mode, "title": plan.title,
+        entry = {"id": entry_id, "time": time.time(), "mode": mode, "title": plan.title, "refresh": refresh,
                  "source": plan.job["path"], "target": plan.target, "ops": done}
         self._journal(entry)
         return {"status": "done", "id": entry["id"], "title": plan.title, "target": plan.target,
@@ -308,6 +341,11 @@ class Organizer:
                         continue
                     Path(op["src"]).parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(dst), op["src"])
+                elif op["action"] == "replaced":
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(op["backup"], dst)
+                    Path(op["backup"]).unlink(missing_ok=True)
+                    continue
                 elif op["action"] in ("linked", "copied") or (op["action"] == "created" and not op.get("shared")):
                     dst.unlink(missing_ok=True)
                 self._prune(dst.parent)
@@ -317,6 +355,9 @@ class Organizer:
         # in that folder, remove the ones this app writes (whichever sort created them).
         for folder in {Path(op["dst"]).parent for op in entry["ops"] if op.get("shared")}:
             self._remove_orphan_artwork(folder)
+        backups = Path(self.s.config_dir) / "backup" / entry_id
+        if backups.is_dir() and not any(backups.iterdir()):
+            backups.rmdir()
         self._mark_undone(entry_id)
         return {"status": "undone", "title": entry["title"], "problems": problems}
 

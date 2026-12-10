@@ -160,13 +160,21 @@ def create_app(service: Service | None = None) -> FastAPI:
             variant = url.split("?v=", 1)[1] if "?v=" in url else ""
             return Response(placeholder_svg(title, "" if variant in ("", "1") else variant), media_type="image/svg+xml",
                             headers={"Cache-Control": "max-age=86400"})
+        if url.startswith("local://"):
+            path = svc.check_path(url[len("local://"):])
+            try:
+                data = svc.providers.get("local").image(f"local://{path}")
+            except ProviderError:
+                raise HTTPException(400, "not a picture")
+            kind = "image/png" if data.startswith(b"\x89PNG") else "image/webp" if data[8:12] == b"WEBP" else "image/jpeg"
+            return Response(data, media_type=kind, headers={"Cache-Control": "no-cache"})
         host = urlparse(url).hostname or ""
         if host not in POSTER_HOSTS:
             raise HTTPException(400, "not a poster address")
         data = _poster_cache.get(url)
         if data is None:
             try:
-                data = svc.providers.get(provider).image(url)
+                data = svc.providers.image(url, provider)
             except ProviderError:
                 # Unreachable image: a placeholder beats a broken picture (not cached, so it retries later).
                 return Response(placeholder_svg(title), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})

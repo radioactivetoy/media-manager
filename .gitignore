@@ -12,6 +12,7 @@ auth.json
 session.key
 history.jsonl
 artwork.json
+backup/
 *.gitbundle
 
 # keys and secrets

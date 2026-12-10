@@ -10,6 +10,7 @@ from .anilist import AniListProvider
 from .base import EpisodeMeta, Match, MovieMeta, Provider, ProviderError, ShowMeta
 from .fake import FakeProvider
 from .fanart import FanartTV
+from .local import LocalProvider
 from .omdb import OMDbProvider
 from .tmdb import TMDBProvider
 from .trakt import TraktProvider
@@ -26,6 +27,7 @@ SITES = {
     "trakt": ("Trakt", True, True, "trakt_client_id", "https://trakt.tv/oauth/applications"),
     "omdb": ("OMDb (IMDb data)", True, True, "omdb_api_key", "https://www.omdbapi.com/apikey.aspx"),
     "anilist": ("AniList (anime)", True, True, None, "https://anilist.co"),
+    "local": ("Local files", True, True, None, ""),
     "fake": ("Offline demo catalog", True, True, None, ""),
 }
 AUTO_ORDER = {"movie": ["tmdb", "tvdb", "trakt", "omdb"], "tv": ["tmdb", "tvdb", "tvmaze"]}
@@ -51,12 +53,26 @@ class Providers:
                 "trakt": lambda: TraktProvider(s.trakt_client_id),
                 "omdb": lambda: OMDbProvider(s.omdb_api_key),
                 "anilist": AniListProvider,
+                "local": LocalProvider,
                 "fake": lambda: FakeProvider(os.environ.get("MM_FAKE_CATALOG")),
             }
             if name not in makers:
                 raise ProviderError(f"unknown site {name!r}")
             self._cache[name] = makers[name]()
         return self._cache[name]
+
+    def image(self, url: str, site: str | None = None) -> bytes:
+        """Download a picture whichever site it belongs to (a title can use images from any site, or the folder)."""
+        if url.startswith("local://"):
+            return self.get("local").image(url)
+        if url.startswith("fake://"):
+            return self.get("fake").image(url)
+        if site and site not in ("local", "fake"):
+            try:
+                return self.get(site).image(url)
+            except NotImplementedError:
+                pass
+        return self.get("tvmaze").image(url)  # any keyless HTTP site will do for a plain download
 
     def reset(self):
         self._cache.clear()
@@ -69,7 +85,7 @@ class Providers:
 
     def sites(self) -> list[dict]:
         return [{"id": k, "label": v[0], "movies": v[1], "tv": v[2], "needs_key": bool(v[3]), "ready": self.configured(k),
-                 "key_url": v[4]} for k, v in SITES.items() if k != "fake" or self.settings.provider == "fake"
+                 "key_url": v[4], "search": k != "local"} for k, v in SITES.items() if k != "fake" or self.settings.provider == "fake"
                 or os.environ.get("MM_FAKE_CATALOG")]
 
     def choice(self, kind: str) -> str:
@@ -222,6 +238,9 @@ class Providers:
         # the matched site first
         if site in ("tmdb", "tvdb", "tvmaze"):
             ask(site, SITES[site][0], lambda: self.get(site).art_options(kind, id))
+        elif site == "local":
+            sources.append({"id": "local", "label": "In the folder", "count": len(current),
+                            "note": "" if current else "no pictures in the folder yet"})
         else:
             skip(site, SITES[site][0], "has no image lists")
         # then every other artwork site
@@ -264,7 +283,7 @@ class Providers:
 
     def _movie_base(self, site: str, id: str) -> MovieMeta:
         m = copy.copy(self.get(site).movie(id))
-        if self.fanart and site != "fake":
+        if self.fanart and site not in ("fake", "local"):
             try:
                 art = self.fanart.movie_art(m.tmdb_id, m.imdb_id)
             except ProviderError:
@@ -322,7 +341,7 @@ class Providers:
 
     def _show_base(self, site: str, id: str) -> ShowMeta:
         sh = copy.copy(self.get(site).show(id))
-        if self.fanart and site != "fake":
+        if self.fanart and site not in ("fake", "local"):
             try:
                 art = self.fanart.show_art(sh.tvdb_id)
             except ProviderError:

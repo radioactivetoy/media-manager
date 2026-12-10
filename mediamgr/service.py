@@ -7,6 +7,7 @@ from .config import Settings, load_settings
 from .matcher import AUTO_THRESHOLD, best_match, make_job
 from .organizer import Organizer, PlanError
 from .providers import Providers, ProviderError
+from .providers.local import find_local
 from .scanner import scan
 
 
@@ -38,10 +39,19 @@ class Service:
         cache: dict[tuple, tuple] = {}
         items = []
         errors = set()
+        roots = self.roots()
+        libraries = [Path(d).resolve() for d in (self.settings.movies_dir, self.settings.tv_dir) if d]
         for item in result["items"]:
             d = item.to_dict()
             d.update(match=None, confidence=0.0, candidates=[], error=None)
-            if auto:
+            p = Path(item.path).resolve()
+            local = find_local(p, item.guess.kind, roots)
+            d["local"] = local.to_dict() if local else None
+            d["in_library"] = any(p.is_relative_to(lib) for lib in libraries)
+            if local and d["in_library"]:
+                # Already sorted: show the data that is there. Change can still look it up online and overwrite it.
+                d.update(match=local.to_dict(), confidence=1.0)
+            elif auto:
                 g = item.guess
                 key = (g.kind, g.title.lower(), g.year)
                 try:

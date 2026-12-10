@@ -171,7 +171,7 @@ async function scan(path) {
   try {
     const res = await api("POST", "/api/scan", { path, recursive: $("#recursive").checked });
     state.threshold = res.auto_threshold;
-    state.items = res.items.map((it, i) => ({ ...it, idx: i, selected: !!it.match && it.confidence >= res.auto_threshold, overrides: {}, plan: null, result: null }));
+    state.items = res.items.map((it, i) => ({ ...it, idx: i, selected: !!it.match && it.confidence >= res.auto_threshold && !it.in_library, overrides: {}, plan: null, result: null }));
     let notes = "";
     for (const e of res.errors) notes += `<div class="note bad">${esc(e)}</div>`;
     for (const a of res.archives) notes += `<div class="note"><b>${esc(baseName(a.folder))}</b> is compressed. Extract it first, then scan again.</div>`;
@@ -195,6 +195,7 @@ function jobFor(it) {
     path: it.path, kind: it.match.kind, provider: it.match.provider, id: it.match.id,
     season: it.overrides.season ?? g.season, episodes: it.overrides.episodes ?? g.episodes,
     air_date: g.air_date, part: g.part, edition: g.edition, subtitles: it.subtitles, extras: it.extras,
+    refresh: !!it.in_library,  // already in the library: overwrite its .nfo and pictures (undo restores them)
   };
 }
 
@@ -219,7 +220,8 @@ function groups() {
     g.items.sort((a, b) => (a.guess.season ?? 0) - (b.guess.season ?? 0) || (a.guess.episodes?.[0] ?? 0) - (b.guess.episodes?.[0] ?? 0) || (a.guess.part ?? 0) - (b.guess.part ?? 0) || a.name.localeCompare(b.name));
     g.conf = Math.min(...g.items.map((i) => i.confidence));
     g.done = g.items.every((i) => i.result?.status === "done");
-    g.status = g.done ? "done" : !g.match ? "none" : g.conf >= state.threshold ? "ready" : "check";
+    g.inLibrary = !g.done && g.items.every((i) => i.in_library && i.match?.provider === "local" && !i.result);
+    g.status = g.done || g.inLibrary ? "done" : !g.match ? "none" : g.conf >= state.threshold ? "ready" : "check";
     g.title = g.match ? g.match.title : g.items[0].guess.title;
   }
   return [...map.values()].sort((a, b) => a.title.localeCompare(b.title));
@@ -273,7 +275,7 @@ function info(g) {
   const nSel = selectable.filter((i) => i.selected).length;
   const pct = Math.round(g.conf * 100);
   const isTv = m ? m.kind === "tv" : first.guess.kind === "episode";
-  const chip = { ready: `<span class="chip good">${pct}% match</span>`, check: `<span class="chip warn">${pct}%, check it</span>`, none: `<span class="chip bad" title="${esc(first.error || "")}">${esc(first.error || "Not found")}</span>`, done: `<span class="chip good">Sorted</span>` }[g.status];
+  const chip = { ready: `<span class="chip good">${pct}% match</span>`, check: `<span class="chip warn">${pct}%, check it</span>`, none: `<span class="chip bad" title="${esc(first.error || "")}">${esc(first.error || "Not found")}</span>`, done: g.inLibrary ? `<span class="chip good" title="Already sorted. Showing the .nfo and pictures in its folder. Use Change to look it up online and overwrite them.">In library</span>` : `<span class="chip good">Sorted</span>` }[g.status];
   const dests = [...new Set(g.items.filter((i) => i.plan?.ok).map((i) => dirUp(i.plan.target, isTv ? 2 : 1)))];
   const subs = g.items.reduce((n, i) => n + i.subtitles.length, 0);
   const seasons = [...new Set(g.items.map((i) => i.overrides.season ?? i.guess.season).filter((s) => s != null))].sort((a, b) => a - b);
@@ -439,7 +441,11 @@ $("#sort-btn").addEventListener("click", async () => {
   const items = state.items.filter((it) => it.selected);
   const mode = $("#mode").value;
   const verb = { move: "Move", hardlink: "Hardlink", copy: "Copy" }[mode];
-  if (!confirm(`${verb} ${items.length} file${items.length > 1 ? "s" : ""} into the library?`)) return;
+  const lib = items.filter((i) => i.in_library).length;
+  const msg = lib === items.length
+    ? `Update the .nfo files and pictures of ${items.length} file${items.length > 1 ? "s" : ""} already in the library? What is there now is kept, so History can undo it.`
+    : `${verb} ${items.length} file${items.length > 1 ? "s" : ""} into the library?` + (lib ? ` ${lib} already in the library will get new .nfo files and pictures (undo keeps the old ones).` : "");
+  if (!confirm(msg)) return;
   const btn = $("#sort-btn");
   btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Sorting`;
   try {
@@ -457,8 +463,13 @@ $("#sort-btn").addEventListener("click", async () => {
 
 /* ---------- change match ---------- */
 let dialogItems = [];
+function localMatches(kind) {
+  const seen = new Set();
+  return dialogItems.map((x) => x.local).filter((l) => l && l.kind === kind && !seen.has(l.id) && seen.add(l.id));
+}
 function siteOptions(kind, selected) {
-  return state.sites.sites.filter((s) => (kind === "movie" ? s.movies : s.tv) && s.ready)
+  const local = localMatches(kind).length ? `<option value="local" ${selected === "local" ? "selected" : ""}>Local files (already in the folder)</option>` : "";
+  return local + state.sites.sites.filter((s) => (kind === "movie" ? s.movies : s.tv) && s.ready && s.search !== false)
     .map((s) => `<option value="${esc(s.id)}" ${s.id === selected ? "selected" : ""}>${esc(s.label)}</option>`).join("");
 }
 function openMatch(items) {
@@ -467,7 +478,7 @@ function openMatch(items) {
   const kind = it.match?.kind || (g.kind === "movie" ? "movie" : "tv");
   $("#md-file").textContent = items.length > 1 ? `${items.length} files, e.g. ${it.name}` : it.path;
   $("#md-kind").value = kind;
-  $("#md-site").innerHTML = siteOptions(kind, it.match?.provider || state.sites[kind]);
+  $("#md-site").innerHTML = siteOptions(kind, it.match?.provider === "local" ? state.sites[kind] : (it.match?.provider || state.sites[kind]));
   $("#md-query").value = it.match?.title || g.title;
   $("#md-year").value = it.match ? "" : (g.year || "");
   $("#md-season").value = it.overrides.season ?? g.season ?? "";
@@ -487,6 +498,7 @@ $("#md-query").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.p
 
 async function doSearch() {
   const ul = $("#md-results");
+  if ($("#md-site").value === "local") return showResults(localMatches($("#md-kind").value));
   ul.innerHTML = `<li class="muted"><span class="spinner"></span> Searching ${esc(siteLabel($("#md-site").value))}</li>`;
   try {
     const res = await api("POST", "/api/search", { kind: $("#md-kind").value, query: $("#md-query").value, year: parseInt($("#md-year").value) || null, site: $("#md-site").value || null });
@@ -667,7 +679,7 @@ const KEY_FIELDS = { tmdb: "tmdb_api_key", tvdb: "tvdb_api_key", trakt: "trakt_c
 async function loadSettings() {
   const [c, sites] = await Promise.all([api("GET", "/api/config"), api("GET", "/api/sites")]);
   state.config = c; state.sites = sites;
-  const opt = (kind, cur) => `<option value="auto">Automatic</option>` + sites.sites.filter((s) => s[kind]).map((s) => `<option value="${s.id}" ${s.id === cur ? "selected" : ""}>${esc(s.label)}${s.ready ? "" : " (needs key)"}</option>`).join("");
+  const opt = (kind, cur) => `<option value="auto">Automatic</option>` + sites.sites.filter((s) => s[kind] && s.search !== false).map((s) => `<option value="${s.id}" ${s.id === cur ? "selected" : ""}>${esc(s.label)}${s.ready ? "" : " (needs key)"}</option>`).join("");
   $("#f-movie-site").innerHTML = opt("movies", c.movie_provider);
   $("#f-tv-site").innerHTML = opt("tv", c.tv_provider);
   $("#site-keys").innerHTML = sites.sites.filter((s) => s.id !== "fake").map((s) => {

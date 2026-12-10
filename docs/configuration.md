@@ -70,6 +70,7 @@ Changing the password signs out every other session.
 | `auth.json`, `session.key` | the login hash and the cookie signing key |
 | `history.jsonl` | one line per sort, used by History and Undo |
 | `artwork.json` | the posters and other images you picked by hand, per title |
+| `backup/` | `.nfo` files and pictures replaced when updating titles already in the library (for undo) |
 
 Back up this folder with the rest of your app data. Never commit it to git (the repo's `.gitignore` excludes it).
 
