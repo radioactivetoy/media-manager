@@ -66,6 +66,8 @@ class Settings:
     torrent_check_tag: str = "mediamgr-check"  # something in it needs you
     torrent_path_map: str = ""  # client path=container path, when the client sees the downloads elsewhere
     torrent_mode: str = "hardlink"  # keeps seeding
+    # Search feeds you set up yourself: [{name, url, apikey, kind: torznab|rss}]. None are built in.
+    feeds: list = field(default_factory=list)
     cache_days: int = 30  # forget scans and lookups not used for this many days (0 = keep until sorted or cleared)
     cleanup_sources: bool = True  # after a move, remove the download folder once only release junk is left in it
     min_video_mb: int = 0  # ignore videos smaller than this (0 = keep all; samples are skipped by name anyway)
@@ -100,6 +102,7 @@ class Settings:
         data["folders"] = self.folder_list()
         for k in SECRET_FIELDS:
             data[k] = "set" if data[k] else ""
+        data["feeds"] = [{**f, "apikey": "set" if f.get("apikey") else ""} for f in self.feeds]
         return data
 
     def save(self) -> None:
@@ -167,6 +170,8 @@ class Settings:
                 value = str(value or "").strip().replace(",", "")
                 if key == "torrent_tag" and not value:
                     raise ValueError("The torrent tag can't be empty.")
+            if key == "feeds":
+                value = _clean_feeds(value, self.feeds)
             if key == "folders":
                 value = _clean_folders(value)
                 # The single-folder fields follow the list, for anything that still reads them.
@@ -176,6 +181,31 @@ class Settings:
             if key == "source_dirs" and isinstance(value, str):
                 value = _split(value)
             setattr(self, key, value)
+
+
+def _clean_feeds(value, current: list) -> list[dict]:
+    from .feeds import FEED_KINDS
+    if not isinstance(value, list):
+        raise ValueError("feeds must be a list")
+    out, names = [], set()
+    for f in value:
+        url = str(f.get("url") or "").strip()
+        if not url:
+            continue  # an empty row in the form
+        if not url.startswith(("http://", "https://")):
+            raise ValueError("A feed address must start with http:// or https://")
+        name = str(f.get("name") or "").strip() or re.sub(r"^https?://", "", url).split("/")[0]
+        if name.lower() in names:
+            raise ValueError(f"Two feeds are called {name!r}; give each its own name.")
+        names.add(name.lower())
+        kind = f.get("kind") or "torznab"
+        if kind not in FEED_KINDS:
+            raise ValueError("A feed is Torznab or RSS.")
+        key = f.get("apikey") or ""
+        if key == "set":  # the UI echoes the mask back: keep the saved key of the feed with this name
+            key = next((c.get("apikey", "") for c in current if c.get("name", "").lower() == name.lower()), "")
+        out.append({"name": name, "url": url, "apikey": key, "kind": kind})
+    return out
 
 
 def _clean_folders(value) -> list[dict]:

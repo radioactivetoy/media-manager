@@ -315,6 +315,51 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
         return {"message": f"Connected to {msg}. {n} finished torrent{'s' if n != 1 else ''} tagged "
                            f"\"{svc.settings.torrent_tag}\" right now."}
 
+    @app.post("/api/feeds/test")
+    def api_feeds_test(req: dict):
+        from .feeds import FeedError, Feeds
+        name = str(req.get("name") or "")
+        feed = next((f for f in svc.settings.feeds if f["name"].lower() == name.lower()), None)
+        if not feed:
+            raise HTTPException(400, "Save the settings first, then test the feed.")
+        try:
+            return {"message": f"{feed['name']}: {Feeds([feed]).test(feed)}"}
+        except FeedError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/feeds/search")
+    def api_feeds_search(req: dict):
+        import re as _re
+        from .feeds import FeedError, Feeds
+        show = _re.sub(r"\s*\(\d{4}\)\s*$", "", str(req.get("show") or "")).strip()
+        if not show:
+            raise HTTPException(400, "Which show?")
+        season = req.get("season")
+        eps = [int(e) for e in req.get("episodes") or []]
+        try:
+            results, notes = Feeds(svc.settings.feeds).search_episodes(show, int(season) if season else None, eps)
+        except FeedError as e:
+            raise HTTPException(400, str(e))
+        svc.found = {str(i): r for i, r in enumerate(results)}  # grab by number: the browser never names a URL
+        return {"results": [{"id": i, **{k: r[k] for k in ("title", "feed", "size", "seeders", "date")}}
+                            for i, r in enumerate(results)], "notes": notes}
+
+    @app.post("/api/feeds/grab")
+    def api_feeds_grab(req: dict):
+        from .feeds import FeedError, Feeds
+        from .torrents import TorrentError, client_for
+        r = getattr(svc, "found", {}).get(str(req.get("id")))
+        if not r:
+            raise HTTPException(400, "Search again, then pick a release.")
+        try:
+            client = client_for(svc.settings)
+            kind, data = Feeds(svc.settings.feeds).fetch_torrent(r["link"])
+            client.add(r["link"], data, svc.settings.torrent_tag)
+        except (FeedError, TorrentError) as e:
+            raise HTTPException(400, str(e))
+        return {"message": f"Sent to {client.name} tagged \"{svc.settings.torrent_tag}\". It is sorted when it finishes "
+                           f"if Automatic sorting is on."}
+
     @app.post("/api/rematch")
     def api_rematch(req: dict):
         paths = [str(svc.check_path(p)) for p in req.get("paths") or []]

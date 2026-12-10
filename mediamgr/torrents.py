@@ -62,6 +62,13 @@ class QBittorrent:
         if add:
             self._call("POST", "/api/v2/torrents/addTags", data={"hashes": t["id"], "tags": add})
 
+    def add(self, link: str, torrent: bytes | None, tag: str):
+        if torrent is not None:
+            self._call("POST", "/api/v2/torrents/add", data={"tags": tag},
+                       files={"torrents": ("release.torrent", torrent, "application/x-bittorrent")})
+        else:
+            self._call("POST", "/api/v2/torrents/add", data={"urls": link, "tags": tag})
+
     def test(self) -> str:
         v = self._call("GET", "/api/v2/app/version").text
         return f"qBittorrent {v}"
@@ -108,6 +115,15 @@ class Transmission:
     def retag(self, t: dict, remove: str, add: str):
         labels = [x for x in t.get("tags", []) if x != remove] + ([add] if add and add not in t.get("tags", []) else [])
         self._rpc("torrent-set", {"ids": [t["id"]], "labels": labels})
+
+    def add(self, link: str, torrent: bytes | None, tag: str):
+        import base64
+        args = {"labels": [tag]}
+        if torrent is not None:
+            args["metainfo"] = base64.b64encode(torrent).decode()
+        else:
+            args["filename"] = link
+        self._rpc("torrent-add", args)
 
     def test(self) -> str:
         v = self._rpc("session-get", {"fields": ["version"]}).get("version", "")

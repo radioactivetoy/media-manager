@@ -19,6 +19,7 @@ class Service:
         # One sort, undo or repair at a time: the page, the automatic worker and the CLI share the library and
         # the history file, and two of them moving the same file at once would lose track of it.
         self.lock = threading.RLock()
+        self.found: dict = {}  # last feed search: result number -> release (the browser grabs by number)
         self.cache = Cache(self.settings.config_dir)
         from .ignore import Ignored
         self.ignored = Ignored(self.settings.config_dir)

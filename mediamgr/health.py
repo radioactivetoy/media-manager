@@ -137,7 +137,7 @@ class Health:
                                    "name": f"{title} season {season}", "title": title,
                                    "detail": "Missing " + ", ".join(f"E{e:02d}" for e in gaps[:30])
                                    + (" and more" if len(gaps) > 30 else "") + f" (has up to E{max(eps):02d}).",
-                                   "fix": None})
+                                   "fix": None, "show": title, "season": season, "episodes": gaps[:60]})
             for t in targets:
                 issues.extend(self._leftovers(t, lib))
         for name, sg in sagas_seen.items():
@@ -202,7 +202,7 @@ class Health:
                       + f" of {totals[season]} aired.")
             out.append({"type": "missing_episodes", "library": lib["name"], "path": show_id,
                         "name": f"{title} season {season}", "title": f"{title} · Season {season}", "detail": detail,
-                        "fix": None})
+                        "fix": None, "show": title, "season": season, "episodes": [] if whole else miss[:60]})
         return out
 
     def _saga_parts(self, local, lib, sagas_seen, notes):

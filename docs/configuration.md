@@ -139,3 +139,7 @@ Back up this folder with the rest of your app data. Never commit it to git (the 
 The container runs as the user in `user:` (568:568 by default, the TrueNAS `apps` user). That user must be able
 to read and delete in the incoming folder (for moves) and write in both libraries. New files get the group of the
 folder and, with `UMASK=002`, are group-writable, so a media server in the same group can read them.
+
+## Search feeds
+
+`feeds` in `settings.json` (edited under Settings → Search feeds): a list of `{name, url, apikey, kind}` where `kind` is `torznab` or `rss`. Empty by default. See the user guide for how Health uses them.

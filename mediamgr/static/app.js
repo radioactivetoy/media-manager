@@ -1278,9 +1278,10 @@ function drawHealth() {
       <div><div class="t"><span class="chip">${esc(i.label)}</span> ${esc(i.title || i.name)}</div>
         <div class="mono small muted" title="${esc(i.path)}">${esc(libRel(i.path))}</div>${files}
         <div class="small">${esc(i.detail || "")}</div></div>
-      <div>${fixable ? `<span class="small muted">${FIX_LABEL[i.fix]}</span>` : i.fix === "open" ? `<button class="btn">Open</button>` : ""}</div>`;
+      <div>${fixable ? `<span class="small muted">${FIX_LABEL[i.fix]}</span>` : i.fix === "open" ? `<button class="btn">Open</button>` : canFind(i) ? `<button class="btn find-feed">Find</button>` : ""}</div>`;
     $("input", row)?.addEventListener("change", (e) => { e.target.checked ? health.picked.add(i.id) : health.picked.delete(i.id); healthBar(); });
-    $("button", row)?.addEventListener("click", async () => {
+    $(".find-feed", row)?.addEventListener("click", () => findEpisodes(i));
+    $("button:not(.find-feed)", row)?.addEventListener("click", async () => {
       const dir = /\.[a-z0-9]{2,4}$/i.test(i.path) ? dirUp(i.path, 1) : i.path;
       showPage("sort"); await revealFolder(dir);
     });
@@ -1288,6 +1289,29 @@ function drawHealth() {
   }
   healthBar();
 }
+const canFind = (i) => i.type === "missing_episodes" && i.show && (state.config?.feeds || []).length && state.config?.torrent_client;
+async function findEpisodes(i) {
+  const dlg = $("#feed-dialog"), list = $("#feed-results"), status = $("#feed-status");
+  const what = i.episodes?.length ? `season ${i.season}, ${i.episodes.map((e) => "E" + String(e).padStart(2, "0")).join(" ")}` : `season ${i.season}`;
+  $("#feed-title").textContent = `${i.show}: ${what}`;
+  list.innerHTML = ""; status.className = "muted small"; status.innerHTML = `<span class="spinner"></span> Asking your feeds`;
+  if (!dlg.open) dlg.showModal();
+  let r;
+  try { r = await api("POST", "/api/feeds/search", { show: i.show, season: i.season, episodes: i.episodes }); }
+  catch (e) { status.textContent = e.message; status.className = "small bad"; return; }
+  status.textContent = (r.results.length ? `${r.results.length} release${r.results.length === 1 ? "" : "s"}, most seeded first. Pick one to send it to your torrent client.` : "Nothing found in your feeds.") + (r.notes.length ? " " + r.notes.join(" ") : "");
+  for (const x of r.results) {
+    const li = document.createElement("li");
+    li.innerHTML = `<div><div>${esc(x.title)}</div><div class="meta">${esc(x.feed)} · ${x.size ? fmtSize(x.size) : "size unknown"}${x.seeders != null ? ` · ${x.seeders} seeders` : ""}</div></div><button class="btn primary">Get</button>`;
+    $("button", li).addEventListener("click", async (ev) => {
+      const b = ev.target; b.disabled = true;
+      try { toast((await api("POST", "/api/feeds/grab", { id: x.id })).message); b.textContent = "Sent"; }
+      catch (e) { toast(e.message); b.disabled = false; }
+    });
+    list.appendChild(li);
+  }
+}
+$("#feed-close").addEventListener("click", () => $("#feed-dialog").close());
 function healthBar() {
   const fixable = (health.report?.issues || []).filter((i) => i.fix === "rename" || i.fix === "remove");
   for (const id of [...health.picked]) if (!fixable.some((i) => i.id === id)) health.picked.delete(id);
@@ -1336,6 +1360,7 @@ async function loadSettings() {
   }).join("");
   $("#f-fanart").placeholder = c.fanart_api_key ? "saved, leave empty to keep" : "not set";
   fillFolderList(c.folders || []);
+  $("#feed-list").innerHTML = ""; (c.feeds || []).forEach((f) => $("#feed-list").appendChild(feedRow(f)));
   for (const el of $$("#auto-panel [name]")) if (el.type !== "password" && !["auto_movies_to", "auto_tv_to"].includes(el.name)) el.value = c[el.name] ?? "";
   $("#f-tpass").value = ""; $("#f-tpass").placeholder = c.torrent_password ? "saved, leave empty to keep" : "";
   for (const [kind, sel, key] of [["movies", "#f-auto-movies", "auto_movies_to"], ["tv", "#f-auto-tv", "auto_tv_to"]]) {
@@ -1373,14 +1398,37 @@ $("#add-folder").addEventListener("click", () => { const r = folderRow(); $("#fo
 const folderValues = () => $$("#folder-list .folder-row").map((r) => ({ name: $(".fr-name", r).value.trim(), kind: $(".fr-kind", r).value, path: $(".fr-path", r).value.trim(), watch: $(".fr-watch input", r).checked }))
   .filter((f) => f.path);
 
+function feedRow(f = { name: "", kind: "torznab", url: "", apikey: "" }) {
+  const row = document.createElement("div");
+  row.className = "feed-row";
+  row.innerHTML = `<input class="fd-name" placeholder="Name" value="${esc(f.name)}" aria-label="Name">
+    <select class="fd-kind" aria-label="Type"><option value="torznab" ${f.kind !== "rss" ? "selected" : ""}>Torznab</option><option value="rss" ${f.kind === "rss" ? "selected" : ""}>RSS</option></select>
+    <input class="fd-url mono" placeholder="http://prowlarr:9696/1/api" value="${esc(f.url)}" aria-label="Feed address" spellcheck="false">
+    <input class="fd-key" type="password" autocomplete="new-password" placeholder="API key" value="${f.apikey ? "set" : ""}" aria-label="API key">
+    <button type="button" class="btn fd-test">Test</button>
+    <button type="button" class="btn ghost fd-del" aria-label="Remove" title="Remove from the list">✕</button>`;
+  $(".fd-del", row).addEventListener("click", () => { row.remove(); settingsDirty(true); });
+  $(".fd-test", row).addEventListener("click", async () => {
+    const msg = $("#feed-msg"); msg.innerHTML = `<span class="spinner"></span> Saving and asking the feed`; msg.className = "small muted";
+    if (!(await saveSettings())) { msg.textContent = "Fix the settings first."; msg.className = "small bad"; return; }
+    let name = $(".fd-name", row).value.trim();
+    if (!name) { try { name = new URL($(".fd-url", row).value).hostname; } catch { name = ""; } }
+    try { msg.textContent = (await api("POST", "/api/feeds/test", { name })).message; msg.className = "small ok"; }
+    catch (e) { msg.textContent = e.message; msg.className = "small bad"; }
+  });
+  return row;
+}
+$("#add-feed").addEventListener("click", () => { const r = feedRow(); $("#feed-list").appendChild(r); $(".fd-name", r).focus(); settingsDirty(true); });
+const feedValues = () => $$("#feed-list .feed-row").map((r) => ({ name: $(".fd-name", r).value.trim(), kind: $(".fd-kind", r).value, url: $(".fd-url", r).value.trim(), apikey: $(".fd-key", r).value })).filter((f) => f.url);
+
 async function saveSettings() {
   const form = $("#settings-form"), msg = $("#settings-msg");
-  const body = { folders: folderValues() };
+  const body = { folders: folderValues(), feeds: feedValues() };
   for (const el of form.elements) {
     if (!el.name) continue;
     if (el.type === "checkbox") body[el.name] = el.checked;
     else if (el.type === "number") { if (el.value.trim() !== "") body[el.name] = parseInt(el.value); }  // blank keeps the saved value
-    else if (el.type === "password") { if (el.value) body[el.name] = el.value; }
+    else if (el.type === "password") { if (el.name && el.value) body[el.name] = el.value; }
     else body[el.name] = el.value;
   }
   const foldersBefore = JSON.stringify((state.config.folders || []).map((f) => [f.name, f.path, f.kind]));

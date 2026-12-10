@@ -263,3 +263,14 @@ window and says when something is not saved yet; leaving the page with unsaved c
 field keeps its saved value. The password can be changed at the bottom, and **Appearance** picks a dark or light
 theme (or follows the system) and the **Size** of text, pictures and buttons for this browser. Automatic size
 makes everything a bit larger on big screens (from about 1800 pixels wide). See [Configuration](configuration.md).
+
+## Finding missing episodes in your own feeds
+
+The app ships with no torrent sites. If you already run Prowlarr or Jackett, or use a private tracker, you can let Health search them:
+
+1. Set up your torrent client under Settings → Automatic sorting → Torrent client.
+2. Under Settings → Search feeds, add a feed. Type **Torznab** for Prowlarr/Jackett/trackers (the address looks like `http://prowlarr:9696/1/api` or Jackett's "Torznab Feed" link, with its API key in the key box). **RSS** feeds work too; they are filtered by title. Press Test.
+3. Run Health with *Compare with the sites* on. Rows under *Missing episodes* get a **Find** button. It lists matching releases, most seeded first.
+4. **Get** sends the release to your torrent client tagged with your sort tag (default `mediamgr`), so it is sorted by Automatic sorting when it finishes.
+
+Nothing is sent to the client until you press Get. API keys are stored in `settings.json` like the other keys and never shown again.

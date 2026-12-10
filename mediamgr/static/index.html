@@ -217,6 +217,12 @@
           <label class="field">Path mapping <small>only if the client sees the downloads under another path, e.g. /downloads=/media/incoming</small><input name="torrent_path_map" class="mono" spellcheck="false"></label>
           <div class="row" style="align-items:center"><button type="button" class="btn" id="torrent-test" title="Saves first, then connects">Test connection</button><span class="small muted" id="torrent-msg"></span></div>
         </div>
+        <div class="panel" id="feeds-panel">
+          <h2>Search feeds</h2>
+          <p class="muted small" style="margin:0">Optional. Paste the address of a Torznab feed from Prowlarr, Jackett or a tracker you use (or a plain RSS feed) and Health can look for missing episodes in it, then send the release you pick to your torrent client, tagged for automatic sorting. The app comes with no sites of its own. Needs the torrent client set up above.</p>
+          <div id="feed-list" class="feed-list"></div>
+          <div class="row"><button type="button" class="btn" id="add-feed">Add feed</button><span class="small muted" id="feed-msg"></span></div>
+        </div>
         <div class="row savebar"><button class="btn primary" type="submit">Save settings</button><button class="btn" type="button" id="check-keys" title="Saves any changes, then asks each site">Check keys</button><span id="settings-msg" class="muted"></span></div>
         <div class="keycheck" id="check-result"></div>
       </form>
@@ -260,6 +266,15 @@
     <ul class="results" id="md-results"></ul>
     <div class="row" style="justify-content:flex-end"><button class="btn" value="cancel">Cancel</button></div>
   </form>
+</dialog>
+
+<dialog id="feed-dialog" class="wide">
+  <div class="dlg">
+    <h2 id="feed-title">Find episodes</h2>
+    <div class="muted small" id="feed-status"></div>
+    <ul class="results" id="feed-results"></ul>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="feed-close" type="button">Close</button></div>
+  </div>
 </dialog>
 
 <dialog id="preview-dialog" class="wide">
