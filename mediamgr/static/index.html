@@ -50,6 +50,12 @@
             <button class="filter" data-f="done">Sorted<span class="c" id="c-done"></span></button>
           </div>
           <input id="search-filter" placeholder="Filter titles" aria-label="Filter titles">
+          <div class="views" role="group" aria-label="View">
+            <button class="vbtn" data-v="list" title="List: one row per title, episodes fold out"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>List</button>
+            <button class="vbtn" data-v="details" title="Details: plot, destination and every file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="6" height="8" rx="1"/><path d="M12 5h9M12 9h9M3 16h18M3 20h18"/></svg>Details</button>
+            <button class="vbtn" data-v="posters" title="Posters: artwork wall"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="9" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Posters</button>
+          </div>
+          <button class="btn ghost" id="expand-all">Expand all</button>
           <div class="sortctl">
             <span class="count" id="sel-count">0 selected</span>
             <select id="mode" aria-label="How to sort">
@@ -62,7 +68,7 @@
         </div>
         <div class="scroll-area">
           <div class="notes" id="notes"></div>
-          <div id="results-area" hidden><div class="wall" id="wall"></div></div>
+          <div id="results-area" hidden><div id="wall"></div></div>
           <div class="empty-state" id="empty-state">
             <h2>Pick a folder in the tree, then press Scan</h2>
             <p>Each video is recognised from its name and looked up on your metadata sites. You check the matches here; nothing moves until you press Sort selected.</p>

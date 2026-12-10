@@ -242,6 +242,11 @@ function fileLabel(it) {
   return g.part ? `Part ${g.part}` : "";
 }
 
+/* ---------- views: list | details | posters ---------- */
+const VIEWS = ["list", "details", "posters"];
+state.view = VIEWS.includes(localStorage.getItem("mm.view")) ? localStorage.getItem("mm.view") : "list";
+const openGroups = new Set();  // group keys expanded in list view
+
 function render() {
   const all = groups();
   const counts = { all: all.length, ready: 0, check: 0, none: 0, done: 0 };
@@ -249,50 +254,158 @@ function render() {
   for (const k in counts) $("#c-" + k).textContent = counts[k];
   const q = $("#search-filter").value.toLowerCase();
   const shown = all.filter((g) => (state.filter === "all" || g.status === state.filter) && (!q || (g.title + " " + g.items.map((i) => i.name).join(" ")).toLowerCase().includes(q)));
+  $$(".vbtn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === state.view)));
+  const multi = all.filter((g) => g.items.length > 1);
+  $("#expand-all").hidden = state.view !== "list" || !multi.length;
+  $("#expand-all").textContent = multi.length && multi.every((g) => openGroups.has(g.key)) ? "Collapse all" : "Expand all";
   const wall = $("#wall");
-  wall.innerHTML = shown.length ? "" : `<div class="empty-state">Nothing in this view.</div>`;
-  for (const g of shown) wall.appendChild(card(g));
+  wall.className = "view-" + state.view;
+  wall.innerHTML = "";
+  if (!shown.length) wall.innerHTML = `<div class="empty-state">Nothing in this view.</div>`;
+  else if (state.view === "list") renderList(wall, shown);
+  else for (const g of shown) wall.appendChild(state.view === "posters" ? posterTile(g) : card(g));
   updateCount();
 }
 
-function card(g) {
+function info(g) {
   const m = g.match, first = g.items[0];
-  const el = document.createElement("article");
   const selectable = g.items.filter((i) => i.match && i.result?.status !== "done");
   const nSel = selectable.filter((i) => i.selected).length;
-  el.className = "card" + (nSel ? " sel" : "");
   const pct = Math.round(g.conf * 100);
-  const chip = { ready: `<span class="chip good">${pct}% match</span>`, check: `<span class="chip warn">${pct}% match, check it</span>`, none: `<span class="chip bad">${esc(first.error || "Not found")}</span>`, done: `<span class="chip good">Sorted</span>` }[g.status];
   const isTv = m ? m.kind === "tv" : first.guess.kind === "episode";
+  const chip = { ready: `<span class="chip good">${pct}% match</span>`, check: `<span class="chip warn">${pct}%, check it</span>`, none: `<span class="chip bad" title="${esc(first.error || "")}">${esc(first.error || "Not found")}</span>`, done: `<span class="chip good">Sorted</span>` }[g.status];
   const dests = [...new Set(g.items.filter((i) => i.plan?.ok).map((i) => dirUp(i.plan.target, isTv ? 2 : 1)))];
   const subs = g.items.reduce((n, i) => n + i.subtitles.length, 0);
-  const poster = m ? `<img class="poster" loading="lazy" alt="" src="${esc(posterUrl(m, g.title))}">` : `<div class="poster empty">?</div>`;
+  const seasons = [...new Set(g.items.map((i) => i.overrides.season ?? i.guess.season).filter((s) => s != null))].sort((a, b) => a - b);
+  let summary = `${g.items.length} ${isTv ? "episode" : "file"}${g.items.length > 1 ? "s" : ""}`;
+  if (isTv && seasons.length) summary = (seasons.length === 1 ? `Season ${seasons[0]}` : `${seasons.length} seasons`) + " · " + summary;
+  if (subs) summary += ` · ${subs} subtitle${subs > 1 ? "s" : ""}`;
+  const poster = (cls) => m ? `<img class="${cls}" loading="lazy" alt="" src="${esc(posterUrl(m, g.title))}">` : `<div class="${cls} empty">?</div>`;
+  return { m, first, selectable, nSel, isTv, chip, dests, summary, poster, seasons };
+}
+
+function groupCheckbox(g, i, label) {
+  if (!i.selectable.length) return label === undefined ? `<span class="gsel-ph"></span>` : `<span style="margin-right:auto"></span>`;
+  const box = `<input type="checkbox" class="gsel" ${i.nSel === i.selectable.length ? "checked" : ""} aria-label="Sort ${esc(g.title)}">`;
+  return label === undefined ? box : `<label>${box} ${label}</label>`;
+}
+
+function wireGroup(el, g, i) {
+  const gsel = $(".gsel", el);
+  if (gsel) gsel.indeterminate = i.nSel > 0 && i.nSel < i.selectable.length;
+  gsel?.addEventListener("change", (e) => { i.selectable.forEach((x) => (x.selected = e.target.checked)); render(); });
+  gsel?.addEventListener("click", (e) => e.stopPropagation());
+  $(".change", el)?.addEventListener("click", (e) => { e.stopPropagation(); openMatch(g.items); });
+  $(".info", el)?.addEventListener("click", (e) => { e.stopPropagation(); openDetails(g.items.find((x) => x.plan?.ok) || i.first); });
+}
+
+const actionBtns = (g, i) => `${i.m ? `<button class="btn ghost info">Details</button>` : ""}${g.done ? "" : `<button class="btn ghost change">${i.m ? "Change" : "Search"}</button>`}`;
+
+/* Details view: one wide row per title, overview and every file shown */
+function card(g) {
+  const i = info(g);
+  const el = document.createElement("article");
+  el.className = "card" + (i.nSel ? " sel" : "");
   el.innerHTML = `
     <div class="card-top">
-      ${poster}
+      ${i.poster("poster")}
       <div class="ct">
-        <h3>${esc(g.title)} ${m?.year ? `<span class="y">${m.year}</span>` : ""}</h3>
-        <div class="chips"><span class="chip">${isTv ? "TV show" : "Movie"}</span>${m ? `<span class="chip">${esc(siteLabel(m.provider))}</span>` : ""}${chip}</div>
-        <div class="chips muted">${g.items.length} file${g.items.length > 1 ? "s" : ""}${subs ? ` · ${subs} subtitle${subs > 1 ? "s" : ""}` : ""}</div>
-        ${dests.length ? `<div class="dest mono">→ ${esc(libRel(dests[0]))}${dests.length > 1 ? ` (+${dests.length - 1})` : ""}</div>` : ""}
-        <div class="actions">
-          ${selectable.length ? `<label><input type="checkbox" class="gsel" ${nSel === selectable.length ? "checked" : ""}> Sort ${selectable.length > 1 ? "all " + selectable.length : "this"}</label>` : `<span style="margin-right:auto"></span>`}
-          ${m ? `<button class="btn ghost info">Details</button>` : ""}
-          ${g.done ? "" : `<button class="btn change">${m ? "Change" : "Search"}</button>`}
-        </div>
+        <h3>${esc(g.title)} ${i.m?.year ? `<span class="y">${i.m.year}</span>` : ""}</h3>
+        <div class="chips"><span class="chip">${i.isTv ? "TV show" : "Movie"}</span>${i.m ? `<span class="chip">${esc(siteLabel(i.m.provider))}</span>` : ""}${i.chip}</div>
+        <div class="chips muted">${esc(i.summary)}</div>
+        ${i.m?.overview ? `<p class="overview">${esc(i.m.overview)}</p>` : ""}
+        ${i.dests.length ? `<div class="dest mono">→ ${esc(libRel(i.dests[0]))}${i.dests.length > 1 ? ` (+${i.dests.length - 1})` : ""}</div>` : ""}
+        <div class="actions">${groupCheckbox(g, i, `Sort ${i.selectable.length > 1 ? "all " + i.selectable.length : "this"}`)}${actionBtns(g, i)}</div>
       </div>
     </div>`;
-  const gsel = $(".gsel", el);
-  if (gsel) gsel.indeterminate = nSel > 0 && nSel < selectable.length;
-  gsel?.addEventListener("change", (e) => { selectable.forEach((i) => (i.selected = e.target.checked)); render(); });
-  $(".change", el)?.addEventListener("click", () => openMatch(g.items));
-  $(".info", el)?.addEventListener("click", () => openDetails(g.items.find((i) => i.plan?.ok) || first));
+  wireGroup(el, g, i);
   const files = document.createElement("div");
   files.className = "files";
   for (const it of g.items) files.appendChild(fileRow(it, g));
   el.appendChild(files);
   return el;
 }
+
+/* Posters view: artwork only, click to open the details drawer */
+function posterTile(g) {
+  const i = info(g);
+  const el = document.createElement("article");
+  el.className = "ptile" + (i.nSel ? " sel" : "");
+  el.innerHTML = `
+    <div class="pimg" tabindex="0" role="button" aria-label="${esc(g.title)}: ${i.m ? "show details" : "search"}">${i.poster("pposter")}
+      <div class="pcheck">${groupCheckbox(g, i)}</div>
+      <div class="pstatus">${i.chip}</div>
+    </div>
+    <div class="pt">${esc(g.title)}</div>
+    <div class="ps muted">${i.m?.year ? i.m.year + " · " : ""}${esc(i.summary)}</div>`;
+  wireGroup(el, g, i);
+  const open = () => (i.m ? openDetails(g.items.find((x) => x.plan?.ok) || i.first) : openMatch(g.items));
+  $(".pimg", el).addEventListener("click", open);
+  $(".pimg", el).addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+  return el;
+}
+
+/* List view: one row per title; TV shows and multi-file movies expand to their episodes/files */
+function renderList(wall, shown) {
+  const head = document.createElement("div");
+  head.className = "lrow lhead";
+  const sel = shown.flatMap((g) => g.items.filter((x) => x.match && x.result?.status !== "done"));
+  const nSel = sel.filter((x) => x.selected).length;
+  head.innerHTML = `<span>${sel.length ? `<input type="checkbox" class="allsel" ${nSel === sel.length ? "checked" : ""} aria-label="Select everything shown">` : ""}</span><span></span><span></span><span>Title</span><span class="lc-site">Site</span><span>Match</span><span class="lc-dest">Goes to</span><span></span>`;
+  const all = $(".allsel", head);
+  if (all) { all.indeterminate = nSel > 0 && nSel < sel.length; all.addEventListener("change", (e) => { sel.forEach((x) => (x.selected = e.target.checked)); render(); }); }
+  wall.appendChild(head);
+  for (const g of shown) {
+    const i = info(g);
+    const many = g.items.length > 1;
+    const open = many && openGroups.has(g.key);
+    const grp = document.createElement("div");
+    grp.className = "lgroup" + (open ? " open" : "") + (i.nSel ? " sel" : "");
+    const row = document.createElement("div");
+    row.className = "lrow lmain" + (many ? " expandable" : "");
+    const single = !many && g.items[0].plan?.ok ? baseName(g.items[0].plan.target) : "";
+    const dest = i.dests.length ? libRel(i.isTv || many ? i.dests[0] : g.items[0].plan.target) : "";
+    row.innerHTML = `
+      <span>${groupCheckbox(g, i)}</span>
+      <span>${many ? `<button class="caret-btn" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} ${i.isTv ? "episodes" : "files"}">${ICON_CARET}</button>` : ""}</span>
+      ${i.poster("lthumb")}
+      <span class="ltitle"><b>${esc(g.title)}</b>${i.m?.year ? ` <span class="y">${i.m.year}</span>` : ""}<span class="lsub">${i.isTv ? "TV show" : "Movie"} · ${esc(i.summary)}${!many ? ` · <span title="${esc(g.items[0].name)}">${esc(g.items[0].name)}</span>` : ""}</span></span>
+      <span class="lc-site muted small">${i.m ? esc(siteLabel(i.m.provider)) : ""}</span>
+      <span>${i.chip}</span>
+      <span class="lc-dest mono" title="${esc(dest)}">${esc(dest)}</span>
+      <span class="lact">${actionBtns(g, i)}</span>`;
+    wireGroup(row, g, i);
+    if (many) {
+      const toggle = () => { openGroups.has(g.key) ? openGroups.delete(g.key) : openGroups.add(g.key); render(); };
+      row.addEventListener("click", (e) => { if (!e.target.closest("button:not(.caret-btn),input,a")) toggle(); });
+    }
+    grp.appendChild(row);
+    if (open) {
+      const kids = document.createElement("div");
+      kids.className = "lkids";
+      let season;
+      for (const it of g.items) {
+        const s = it.overrides.season ?? it.guess.season;
+        if (i.isTv && i.seasons.length > 1 && s !== season) {
+          season = s;
+          const n = g.items.filter((x) => (x.overrides.season ?? x.guess.season) === s).length;
+          kids.insertAdjacentHTML("beforeend", `<div class="lseason">Season ${esc(s ?? "?")} <span class="muted">· ${n} episode${n > 1 ? "s" : ""}</span></div>`);
+        }
+        kids.appendChild(fileRow(it, g));
+      }
+      grp.appendChild(kids);
+    }
+    wall.appendChild(grp);
+  }
+}
+
+$$(".vbtn").forEach((b) => b.addEventListener("click", () => { state.view = b.dataset.v; localStorage.setItem("mm.view", state.view); render(); }));
+$("#expand-all").addEventListener("click", () => {
+  const keys = groups().filter((g) => g.items.length > 1).map((g) => g.key);
+  const allOpen = keys.length && keys.every((k) => openGroups.has(k));
+  keys.forEach((k) => (allOpen ? openGroups.delete(k) : openGroups.add(k)));
+  render();
+});
 
 function fileRow(it, g) {
   const row = document.createElement("div");
