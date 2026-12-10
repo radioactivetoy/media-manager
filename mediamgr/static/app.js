@@ -31,6 +31,10 @@ function siteLabel(id) { return (state.sites.sites.find((s) => s.id === id) || {
 /* ---------- navigation ---------- */
 $$(".nav").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
 function showPage(name) {
+  const leaving = $(".page.active")?.id;
+  if (leaving === "page-settings" && name !== "settings" && $("#settings-form").classList.contains("dirty")
+      && !confirm("Your settings changes are not saved. Leave without saving?")) return;
+  if (leaving === "page-settings") settingsDirty(false);
   $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.page === name));
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   if (name === "history") loadHistory();
@@ -390,9 +394,9 @@ function jobFor(it) {
     path: it.path, kind: it.match.kind, provider: it.match.provider, id: it.match.id,
     season: it.overrides.season ?? g.season, episodes: it.overrides.episodes ?? g.episodes,
     air_date: g.air_date, part: g.part, edition: g.edition, subtitles: it.subtitles, extras: it.extras,
-    refresh: !!it.in_library,
+    refresh: !!it.in_library,  // already in the library: overwrite its .nfo and pictures (undo restores them)
     library: (it.match.kind === "movie" ? $("#lib-movies") : $("#lib-tv")).value || undefined,
-    preset: $("#layout").value || undefined,  // already in the library: overwrite its .nfo and pictures (undo restores them)
+    preset: $("#layout").value || undefined,
   };
 }
 
@@ -839,6 +843,7 @@ function openMatch(items) {
   const reuse = it.candidates?.length && it.match && kind === it.match.kind && $("#md-site").value === it.match.provider;
   if (reuse) showResults(it.candidates);
   $("#match-dialog").showModal();
+  $("#md-query").focus(); $("#md-query").select();
   if (!reuse) doSearch();
 }
 function toggleEp() { $("#md-episode-row").hidden = $("#md-kind").value !== "tv" || dialogItems.length > 1; }
@@ -847,24 +852,38 @@ $("#md-search").addEventListener("click", doSearch);
 $("#md-site").addEventListener("change", doSearch);
 $("#md-query").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doSearch(); } });
 
+let searchSeq = 0;
 async function doSearch() {
-  const ul = $("#md-results");
+  const ul = $("#md-results"), seq = ++searchSeq;
   if ($("#md-site").value === "local") return showResults(localMatches($("#md-kind").value));
   ul.innerHTML = `<li class="muted"><span class="spinner"></span> Searching ${esc(siteLabel($("#md-site").value))}</li>`;
   try {
     const res = await api("POST", "/api/search", { kind: $("#md-kind").value, query: $("#md-query").value, year: parseInt($("#md-year").value) || null, site: $("#md-site").value || null });
-    showResults(res);
-  } catch (e) { ul.innerHTML = `<li class="muted">${esc(e.message)}</li>`; }
+    if (seq === searchSeq) showResults(res);  // an older, slower search must not replace a newer one
+  } catch (e) { if (seq === searchSeq) ul.innerHTML = `<li class="muted">${esc(e.message)}</li>`; }
 }
 function showResults(list) {
   const ul = $("#md-results");
   ul.innerHTML = list.length ? "" : `<li class="muted">Nothing found. Try a shorter title, drop the year, or another site.</li>`;
   for (const m of list) {
     const li = document.createElement("li");
+    li.tabIndex = 0;
+    li.setAttribute("role", "button");
     li.innerHTML = `<img alt="" loading="lazy" src="${esc(posterUrl(m))}"><div><b>${esc(m.title)}</b> ${m.year ? `<span class="muted">${m.year}</span>` : ""}<div class="ov">${esc(m.overview || "")}</div></div>`;
     li.addEventListener("click", () => choose(m));
+    li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(m); } });
     ul.appendChild(li);
   }
+}
+/* "5", "1,2", "1 2" or a range "1-3" (a range of up to 50 episodes) */
+function parseEpisodes(text) {
+  const out = [];
+  for (const part of String(text).split(/[,\s]+/).filter(Boolean)) {
+    const r = /^(\d+)\s*-\s*(\d+)$/.exec(part);
+    if (r && +r[2] >= +r[1] && +r[2] - +r[1] < 50) for (let n = +r[1]; n <= +r[2]; n++) out.push(n);
+    else out.push(...part.split("-").map((x) => parseInt(x)).filter((x) => !isNaN(x)));
+  }
+  return [...new Set(out)];
 }
 async function choose(m) {
   const items = [...dialogItems];
@@ -882,7 +901,7 @@ async function choose(m) {
   items.forEach((it) => { it.match = m; it.confidence = 1; it.selected = true; it.error = null; it.result = null; it.plan = null; });
   if (dialogItems.length === 1 && m.kind === "tv") {
     const s = parseInt($("#md-season").value);
-    const eps = $("#md-episodes").value.split(/[,\s-]+/).map((x) => parseInt(x)).filter((x) => !isNaN(x));
+    const eps = parseEpisodes($("#md-episodes").value);
     dialogItems[0].overrides = { season: isNaN(s) ? undefined : s, episodes: eps.length ? eps : undefined };
   }
   $("#match-dialog").close();
@@ -1226,19 +1245,32 @@ $("#add-folder").addEventListener("click", () => { const r = folderRow(); $("#fo
 const folderValues = () => $$("#folder-list .folder-row").map((r) => ({ name: $(".fr-name", r).value.trim(), kind: $(".fr-kind", r).value, path: $(".fr-path", r).value.trim(), watch: $(".fr-watch input", r).checked }))
   .filter((f) => f.path);
 
-$("#settings-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
+async function saveSettings() {
+  const form = $("#settings-form"), msg = $("#settings-msg");
   const body = { folders: folderValues() };
-  for (const el of e.target.elements) {
+  for (const el of form.elements) {
     if (!el.name) continue;
     if (el.type === "checkbox") body[el.name] = el.checked;
-    else if (el.type === "number") body[el.name] = parseInt(el.value) || 0;
+    else if (el.type === "number") { if (el.value.trim() !== "") body[el.name] = parseInt(el.value); }  // blank keeps the saved value
     else if (el.type === "password") { if (el.value) body[el.name] = el.value; }
     else body[el.name] = el.value;
   }
-  try { await api("PUT", "/api/config", body); $("#settings-msg").textContent = "Saved."; loadSettings(); state.cwd = null; refreshTree(); }
-  catch (err) { $("#settings-msg").textContent = err.message; }
-});
+  const foldersBefore = JSON.stringify((state.config.folders || []).map((f) => [f.name, f.path, f.kind]));
+  msg.className = "muted"; msg.innerHTML = `<span class="spinner"></span> Saving`;
+  try {
+    await api("PUT", "/api/config", body);
+    msg.textContent = "Saved."; msg.className = "small ok"; settingsDirty(false);
+    await loadSettings();
+    // Only a change of folders sends the tree back to the first folder; otherwise you stay where you were.
+    if (JSON.stringify((state.config.folders || []).map((f) => [f.name, f.path, f.kind])) !== foldersBefore) { state.cwd = null; folderResults.clear(); }
+    refreshTree();
+    return true;
+  } catch (err) { msg.textContent = err.message; msg.className = "small bad"; return false; }
+}
+$("#settings-form").addEventListener("submit", (e) => { e.preventDefault(); saveSettings(); });
+function settingsDirty(on) { $("#settings-form").classList.toggle("dirty", on); if (on) { $("#settings-msg").textContent = "Unsaved changes"; $("#settings-msg").className = "small warnc"; } }
+$("#settings-form").addEventListener("input", (e) => { if (!e.target.closest("#check-result")) settingsDirty(true); });
+$("#settings-form").addEventListener("click", (e) => { if (e.target.closest(".fr-del,#add-folder,#lang-list button")) settingsDirty(true); });
 async function cacheStats() {
   const s = await api("GET", "/api/cache").catch(() => null);
   if (s) $("#cache-stats").textContent = `${s.files} file${s.files === 1 ? "" : "s"} and ${s.folders} folder${s.folders === 1 ? "" : "s"} remembered (${Math.max(1, Math.round(s.bytes / 1024))} KB). ${$("#f-cache-days").value === "0" ? "Kept until sorted or forgotten." : `Anything unused for ${$("#f-cache-days").value || 30} days is forgotten.`}`;
@@ -1254,14 +1286,15 @@ $("#clear-cache").addEventListener("click", async () => {
 $("#torrent-test").addEventListener("click", async () => {
   const msg = $("#torrent-msg");
   msg.innerHTML = `<span class="spinner"></span> Saving and connecting`;
-  $("#settings-form").requestSubmit();
-  await new Promise((r) => setTimeout(r, 700));
+  if (!(await saveSettings())) { msg.textContent = "Fix the settings first: " + $("#settings-msg").textContent; msg.className = "small bad"; return; }
+  msg.innerHTML = `<span class="spinner"></span> Connecting`;
   try { msg.textContent = (await api("POST", "/api/torrent/test")).message; msg.className = "small ok"; }
   catch (e) { msg.textContent = e.message; msg.className = "small bad"; }
 });
 
 $("#check-keys").addEventListener("click", async () => {
   const box = $("#check-result");
+  if ($("#settings-form").classList.contains("dirty") && !(await saveSettings())) return;
   box.innerHTML = `<span class="spinner"></span> Asking each site`;
   try {
     const r = await api("POST", "/api/check-keys");
@@ -1285,7 +1318,22 @@ function showHeader(c, sites) {
   $("#mode").value = c.mode;
   if (c.user && !c.auth_disabled) { $("#who").hidden = false; $("#who-name").textContent = c.user; }
   $("#account-note").textContent = c.auth_disabled ? "Sign-in is turned off (MM_AUTH_DISABLED)." : `Signed in as ${c.user}.`;
+  $$("#password-form .two, #password-form .row").forEach((el) => (el.hidden = !!c.auth_disabled));
 }
+
+/* ---------- appearance (kept in this browser) and keyboard ---------- */
+const themeSel = $("#theme");
+themeSel.value = localStorage.getItem("mm.theme") || "";
+themeSel.addEventListener("change", () => {
+  if (themeSel.value) { localStorage.setItem("mm.theme", themeSel.value); document.documentElement.dataset.theme = themeSel.value; }
+  else { localStorage.removeItem("mm.theme"); delete document.documentElement.dataset.theme; }
+});
+document.addEventListener("keydown", (e) => {
+  // "/" jumps to Filter titles on the Sort page, as in most web apps; Esc there clears it.
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) || document.querySelector("dialog[open]");
+  if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && $("#page-sort").classList.contains("active") && !$("#toolbar2").hidden) { e.preventDefault(); $("#search-filter").focus(); }
+  else if (e.key === "Escape" && document.activeElement === $("#search-filter") && $("#search-filter").value) { $("#search-filter").value = ""; render(); }
+});
 
 Promise.all([api("GET", "/api/config"), api("GET", "/api/sites")]).then(([c, s]) => { state.config = c; state.sites = s; showHeader(c, s); loadPresets(); }).catch(() => {});
 buildTree();

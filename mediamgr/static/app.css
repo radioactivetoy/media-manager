@@ -27,7 +27,7 @@ h2{font-size:19px;margin:0 0 4px;letter-spacing:-.01em}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.ghost{border-color:transparent;background:none;color:var(--muted);padding:6px 8px;min-height:0}
 .btn.ghost:hover{color:var(--ink)}
-input[type=text],input[type=password],input[type=number],input:not([type]),select{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:15px}
+input[type=text],input[type=search],input[type=password],input[type=number],input:not([type]),select{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:15px}
 input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .switch{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;user-select:none}
 .switch input[type=checkbox]{appearance:none;width:38px;height:22px;border-radius:11px;background:var(--line);position:relative;cursor:pointer;margin:0;transition:background .15s}
@@ -41,7 +41,7 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);ou
 .view-details{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:16px;align-items:start}
 .overview{margin:4px 0 0;font-size:13.5px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
-.card.sel{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+.card.sel{border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
 .card-top{display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;padding:14px}
 .poster{width:96px;aspect-ratio:2/3;border-radius:7px;object-fit:cover;background:var(--surface2);display:block}
 .poster.empty{display:grid;place-items:center;color:var(--muted);font-size:34px;font-weight:800}
@@ -183,7 +183,7 @@ main{flex:1;min-height:0;display:flex}
 .filter{border:0;background:none;padding:12px 10px;cursor:pointer;color:var(--muted);font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px}
 .filter.active{color:var(--ink);border-bottom-color:var(--accent)}
 .filter .c{font-weight:500;margin-left:5px;font-variant-numeric:tabular-nums}
-#search-filter{width:150px;padding:6px 10px}
+#search-filter{width:170px;padding:6px 10px}
 .sortctl{display:flex;gap:10px;align-items:center;margin-left:auto;padding:8px 0}
 .sortctl .count{font-size:14px;font-weight:600;white-space:nowrap}
 .scroll-area{flex:1;min-height:0;overflow-y:auto;padding:18px 24px 40px}
@@ -222,11 +222,11 @@ main{flex:1;min-height:0;display:flex}
 #expand-all{font-size:13.5px}
 /* list view */
 .view-list{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--bg)}
-.lrow{display:grid;grid-template-columns:22px 22px 34px minmax(0,2.2fr) 130px 130px minmax(0,2fr) auto;gap:10px;align-items:center;padding:7px 12px;font-size:14px}
+.lrow{display:grid;grid-template-columns:22px 22px 34px minmax(220px,1.3fr) 120px 120px minmax(0,2.2fr) auto;gap:10px;align-items:center;padding:7px 12px;font-size:14px}
 .lhead{position:sticky;top:-18px;z-index:1;background:var(--surface);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);border-bottom:1px solid var(--line)}
 .lgroup{border-bottom:1px solid var(--line)}
 .lgroup:last-child{border-bottom:0}
-.lgroup.sel>.lmain{box-shadow:inset 3px 0 var(--accent)}
+.lgroup.sel>.lmain{box-shadow:inset 3px 0 color-mix(in srgb,var(--accent) 70%,transparent)}
 .lmain.expandable{cursor:pointer}
 .lmain:hover{background:var(--surface)}
 .lthumb{width:34px;height:51px;border-radius:4px;object-fit:cover;background:var(--surface2);display:block}
@@ -252,7 +252,7 @@ main{flex:1;min-height:0;display:flex}
 .view-posters{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:20px 16px}
 .ptile{display:flex;flex-direction:column;gap:2px}
 .pimg{position:relative;border-radius:9px;overflow:hidden;cursor:pointer;outline-offset:2px;border:2px solid transparent}
-.ptile.sel .pimg{border-color:var(--accent)}
+.ptile.sel .pimg{border-color:color-mix(in srgb,var(--accent) 75%,transparent)}
 .pposter{width:100%;aspect-ratio:2/3;object-fit:cover;display:block;background:var(--surface2)}
 .pposter.empty{display:grid;place-items:center;color:var(--muted);font-size:42px;font-weight:800}
 .pimg:hover .pposter{filter:brightness(1.1)}
@@ -357,3 +357,29 @@ dialog.wide{width:min(900px,calc(100vw - 32px))}
 .hnode{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:4px;padding:3px 0}
 .hnode label{display:flex;gap:6px;align-items:center;cursor:pointer;min-width:0}.hnode svg{flex:none;color:var(--muted)}
 .hnode .caret.open svg{transform:rotate(90deg)}.hnode .caret.none{visibility:hidden}
+
+/* ---------- review polish (Dec 2026) ---------- */
+/* Row actions and the rescan icon stay quiet until you point at a row (always shown on touch screens). */
+@media (hover:hover){
+  .lmain .lact{opacity:.38;transition:opacity .12s}
+  .lmain:hover .lact,.lmain:focus-within .lact{opacity:1}
+  .ltitle .rescan,.file .rescan{opacity:0;transition:opacity .12s}
+  .lmain:hover .rescan,.file:hover .rescan,.ct:hover .rescan,.rescan:focus-visible{opacity:1}
+}
+.lact .btn.ghost{padding:5px 9px;border-radius:7px}
+.lact .btn.ghost:hover{background:var(--surface2)}
+.lact .btn.ghost.ignore:hover{color:var(--bad)}
+.lc-dest{font-size:12px}
+/* Settings: Save stays in reach at the bottom of the window, and says when something is not saved yet. */
+.savebar{position:sticky;bottom:0;z-index:2;background:var(--bg);
+  padding:12px 0;margin-top:-4px;border-top:1px solid var(--line)}
+#settings-form.dirty .savebar .btn.primary{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
+#page-settings .panels{margin-left:auto;margin-right:auto}
+/* Change dialog results can be picked with the keyboard */
+.results li:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background:var(--surface)}
+.health-pick:not([open]){padding-top:12px;padding-bottom:12px}
+input[type=search]::-webkit-search-cancel-button{cursor:pointer}
+/* sticky elements stop at the scroll container's padding: keep the settings page's bottom space outside it */
+#page-settings.active{padding-bottom:0}
+#page-settings>form:last-of-type{padding-bottom:60px}
+.health-pick:not([open]){display:block}

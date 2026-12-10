@@ -6,6 +6,7 @@
 <title>Media Manager</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
+<script>try { const t = localStorage.getItem("mm.theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
 <body>
 <header class="topbar">
@@ -51,7 +52,7 @@
             <button class="filter" data-f="done">Sorted<span class="c" id="c-done"></span></button>
             <button class="filter" data-f="ignored" title="Files and folders you set aside: not scanned or shown until you return them">Ignored<span class="c" id="c-ignored"></span></button>
           </div>
-          <input id="search-filter" placeholder="Filter titles" aria-label="Filter titles">
+          <input id="search-filter" type="search" placeholder="Filter titles  /" aria-label="Filter titles (shortcut: /)">
           <div class="views" role="group" aria-label="View">
             <button class="vbtn" data-v="list" title="List: one row per title, episodes fold out"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>List</button>
             <button class="vbtn" data-v="details" title="Details: plot, destination and every file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="6" height="8" rx="1"/><path d="M12 5h9M12 9h9M3 16h18M3 20h18"/></svg>Details</button>
@@ -207,7 +208,7 @@
           <label class="field">Path mapping <small>only if the client sees the downloads under another path, e.g. /downloads=/media/incoming</small><input name="torrent_path_map" class="mono" spellcheck="false"></label>
           <div class="row" style="align-items:center"><button type="button" class="btn" id="torrent-test" title="Saves first, then connects">Test connection</button><span class="small muted" id="torrent-msg"></span></div>
         </div>
-        <div class="row"><button class="btn primary" type="submit">Save settings</button><button class="btn" type="button" id="check-keys" title="Save first, then check">Check keys</button><span id="settings-msg" class="muted"></span></div>
+        <div class="row savebar"><button class="btn primary" type="submit">Save settings</button><button class="btn" type="button" id="check-keys" title="Saves any changes, then asks each site">Check keys</button><span id="settings-msg" class="muted"></span></div>
         <div class="keycheck" id="check-result"></div>
       </form>
       <form id="password-form" class="panels" autocomplete="off">
@@ -219,6 +220,10 @@
             <label class="field">New password <small>8 characters or more</small><input type="password" id="pw-new" autocomplete="new-password"></label>
           </div>
           <div class="row"><button class="btn" type="submit">Change password</button><span id="pw-msg" class="muted"></span></div>
+        </div>
+        <div class="panel">
+          <h2>Appearance</h2>
+          <label class="field" style="max-width:260px">Theme <small>kept in this browser</small><select id="theme"><option value="">Same as the system</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
         </div>
       </form>
     </section>
