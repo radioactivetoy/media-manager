@@ -60,6 +60,12 @@ class TraktProvider(HttpMixin, Provider):
                         premiered=(d.get("first_aired") or "")[:10], rating=d.get("rating"),
                         imdb_id=ids.get("imdb") or "", tmdb_id=str(ids.get("tmdb") or ""), tvdb_id=str(ids.get("tvdb") or ""))
 
+    def episode_list(self, show_id):
+        seasons = self._get(f"/shows/{show_id}/seasons", allow_404=True, extended="full,episodes") or []
+        return [EpisodeMeta(season=e.get("season") or 0, episode=e.get("number") or 0, title=e.get("title") or "",
+                            aired=(e.get("first_aired") or "")[:10])
+                for se in seasons for e in se.get("episodes") or [] if e.get("number")]
+
     def _episode(self, show_id, season, episode):
         d = self._get(f"/shows/{show_id}/seasons/{season}/episodes/{episode}", allow_404=True, extended="full")
         if not d:

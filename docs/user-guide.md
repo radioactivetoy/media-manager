@@ -182,11 +182,13 @@ The **Health** page checks your Movies and TV shows folders when you press **Che
 | Leftover files (pictures, `.nfo`, subtitles whose video is gone) and empty folders | **Remove** |
 | No `.nfo` file, no poster | **Open** it in Sort, then Change and sort it again |
 | Same title twice | **Open** it and delete the copy you don't want |
-| Missing episodes (gaps in a season) | shown for your information |
+| Missing episodes | shown for your information: gaps inside a season, or with *Compare with the sites* every aired episode the site lists, including whole seasons |
+| Missing from a saga (with *Compare with the sites*) | shown for your information: the released movies of a saga (TMDB collection) you don't have |
 
 Tick what to repair (or **Select all repairable**) and press **Repair selected**. Repairs go to History, and
 removed files are kept in `/config/backup`, so **Undo** puts them back. Untick *Check names against your
-naming* for a quicker check. A video renamed by hand in a folder with one `.nfo` is still matched to it.
+naming* for a quicker check. *Compare with the sites* needs the shows' and movies' `.nfo` files to have an id for a
+site you have set up (this app writes them), and is slower. A video renamed by hand in a folder with one `.nfo` is still matched to it.
 
 ## History and undo
 

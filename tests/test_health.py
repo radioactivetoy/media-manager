@@ -66,3 +66,29 @@ def test_missing_episodes(service, media):
     # the generated library has partial seasons, so at least one gap is expected and described
     assert all(i["detail"].startswith("Missing E") for i in gaps)
     assert tv.exists()
+
+
+def test_online_check_finds_missing_episodes_and_saga_movies(service, media):
+    _sort_all(service, media, "source/complete")
+    _sort_all(service, media)
+    r = service.health.check(online=True)
+    assert r["online"]
+    eps = [i for i in r["issues"] if i["type"] == "missing_episodes"]
+    assert eps and all("aired" in i["detail"] or "whole season" in i["detail"] for i in eps)
+    sagas = {i["name"]: i for i in r["issues"] if i["type"] == "missing_saga"}
+    assert "The Matrix Revolutions (2003)" in sagas["The Matrix Collection"]["detail"]
+    assert "Toy Story (1995)" in sagas["Toy Story Collection"]["detail"]
+
+
+def test_saga_folders_preset(service, media):
+    service.settings.update({"naming_preset": "sagas", "movie_template": "{collection}/{title} ({year})/{title} ({year})"})
+    res = service.scan_and_match(str(media / "source/manual"))
+    it = next(i for i in res["items"] if i["name"] == "the matrix.mp4")
+    plan = service.plan([make_job(it, it["match"])])[0]
+    assert plan["target"].endswith("Movies/The Matrix Collection/The Matrix (1999)/The Matrix (1999).mp4")
+    assert any(o["dst"].endswith("The Matrix Collection/poster") for o in plan["ops"])
+    sa = next(i for i in res["items"] if i["name"] == "Spirited Away.mkv")
+    assert service.plan([make_job(sa, sa["match"])])[0]["target"].endswith("Movies/Spirited Away (2001)/Spirited Away (2001).mkv")
+    out = service.execute([make_job(it, it["match"])], "copy")[0]
+    nfo = media / "destination/Movies/The Matrix Collection/The Matrix (1999)/The Matrix (1999).nfo"
+    assert out["status"] == "done" and "<set>" in nfo.read_text() and "The Matrix Collection" in nfo.read_text()

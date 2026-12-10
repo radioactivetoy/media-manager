@@ -118,6 +118,18 @@ class TVDBProvider(HttpMixin, Provider):
         return EpisodeMeta(season=season, episode=episode, title=e.get("name") or "", overview=e.get("overview") or "",
                            aired=e.get("aired") or "", still_url=e.get("image"))
 
+    def episode_list(self, show_id):
+        out, page = [], 0
+        while page < 50:
+            d = self._get(f"/series/{show_id}/episodes/default", allow_404=True, page=page) or {}
+            eps = d.get("episodes") or []
+            out += [EpisodeMeta(season=e.get("seasonNumber") or 0, episode=e.get("number") or 0, title=e.get("name") or "",
+                                aired=e.get("aired") or "") for e in eps if e.get("number")]
+            if len(eps) < 500:
+                break
+            page += 1
+        return out
+
     def episode_by_date(self, show_id, date):
         d = self._get(f"/series/{show_id}/episodes/default", allow_404=True, airDate=date) or {}
         eps = d.get("episodes") or []

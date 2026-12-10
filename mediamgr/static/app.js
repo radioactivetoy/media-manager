@@ -1072,13 +1072,14 @@ function drawHealth() {
     $("#health-filters").innerHTML = ""; list.innerHTML = ""; $("#health-bar").hidden = true;
     return;
   }
-  $("#health-status").textContent = `${r.videos} video${r.videos === 1 ? "" : "s"} in ${r.libraries.join(", ")}, checked ${ago(r.time)}.`;
+  $("#health-status").textContent = `${r.videos} video${r.videos === 1 ? "" : "s"} in ${r.libraries.join(", ")}, checked ${ago(r.time)}${r.online ? " against the sites" : ""}.`;
+  $("#health-online").checked = !!r.online;
   const counts = {};
   for (const i of r.issues) counts[i.label] = (counts[i.label] || 0) + 1;
   $("#health-filters").innerHTML = r.issues.length ? ["all", ...Object.keys(counts)].map((k) => `<button class="filter ${k === health.filter ? "active" : ""}" data-k="${esc(k)}">${k === "all" ? "All" : esc(k)}<span class="c">${k === "all" ? r.issues.length : counts[k]}</span></button>`).join("") : "";
   $$("#health-filters .filter").forEach((b) => b.addEventListener("click", () => { health.filter = b.dataset.k; drawHealth(); }));
   const shown = r.issues.filter((i) => health.filter === "all" || i.label === health.filter);
-  list.innerHTML = r.issues.length ? "" : `<div class="empty-state"><h2>All good</h2><p>No problems found.</p></div>`;
+  list.innerHTML = (r.notes || []).map((n) => `<div class="note">${esc(n)}</div>`).join("") + (r.issues.length ? "" : `<div class="empty-state"><h2>All good</h2><p>No problems found.</p></div>`);
   for (const i of shown) {
     const row = document.createElement("div");
     row.className = "hrow health-row";
@@ -1107,7 +1108,7 @@ function healthBar() {
 }
 $("#health-check").addEventListener("click", async () => {
   const b = $("#health-check"); b.disabled = true; b.innerHTML = `<span class="spinner"></span> Checking`;
-  try { health.report = await api("POST", "/api/health/check", { naming: $("#health-naming").checked }); health.picked.clear(); drawHealth(); }
+  try { health.report = await api("POST", "/api/health/check", { naming: $("#health-naming").checked, online: $("#health-online").checked }); health.picked.clear(); drawHealth(); }
   catch (e) { toast(e.message); }
   b.disabled = false; b.textContent = "Check libraries";
 });

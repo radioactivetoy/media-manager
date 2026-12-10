@@ -80,6 +80,9 @@ class Providers:
         self._art_cache.clear()
         self._fanart = None
 
+    def sites_include_fake(self) -> bool:
+        return self.settings.provider == "fake" or bool(os.environ.get("MM_FAKE_CATALOG"))
+
     def configured(self, name: str) -> bool:
         field = SITES[name][3]
         return not field or bool(getattr(self.settings, field))

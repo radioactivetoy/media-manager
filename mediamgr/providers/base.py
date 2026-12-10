@@ -41,6 +41,9 @@ class MovieMeta:
     poster_url: str | None = None
     fanart_url: str | None = None
     extra_art: dict[str, str] = field(default_factory=dict)  # clearlogo, clearart, banner, landscape
+    collection: str = ""  # the saga it belongs to, e.g. "The Matrix Collection"
+    collection_poster: str | None = None
+    collection_fanart: str | None = None
 
 
 @dataclass
@@ -105,6 +108,14 @@ class Provider:
 
     def episode(self, show_id: str, season: int, episode: int) -> EpisodeMeta:
         raise NotImplementedError
+
+    def episode_list(self, show_id: str) -> list[EpisodeMeta]:
+        """Every episode the site knows for this show (for the missing-episodes check)."""
+        raise ProviderError(f"{self.name} can't list a show's episodes.")
+
+    def collection_parts(self, movie_id: str) -> tuple[str, list[dict]]:
+        """The saga a movie belongs to and every movie in it: (name, [{id, title, year, released}])."""
+        raise ProviderError(f"{self.name} has no sagas (collections).")
 
     def episode_by_date(self, show_id: str, date: str) -> EpisodeMeta | None:
         """For daily shows named by air date. Providers that cannot do it return None."""

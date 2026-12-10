@@ -39,6 +39,8 @@ def movie_nfo(m: MovieMeta) -> bytes:
         _add(r, "genre", g)
     for s in m.studios:
         _add(r, "studio", s)
+    if m.collection:
+        _add(ET.SubElement(r, "set"), "name", m.collection)
     _ids(r, m.provider, {"tmdb": m.tmdb_id, "imdb": m.imdb_id, m.provider: m.id if m.provider not in ("tmdb",) else ""},
          "tmdb" if m.tmdb_id else m.provider)
     return _dump(r)

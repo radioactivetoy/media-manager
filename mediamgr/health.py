@@ -32,6 +32,7 @@ TYPES = {
     "no_poster": "No poster",
     "duplicate": "Same title twice",
     "missing_episodes": "Missing episodes",
+    "missing_saga": "Missing from a saga",
     "leftover": "Leftover files",
     "empty_folder": "Empty folders",
 }
@@ -53,9 +54,11 @@ class Health:
         return [f for f in self.s.folder_list() if f["kind"] in ("movies", "tv") and Path(f["path"]).is_dir()]
 
     # ------------------------------------------------------------------ check
-    def check(self, names: list[str] | None = None, naming: bool = True) -> dict:
+    def check(self, names: list[str] | None = None, naming: bool = True, online: bool = False) -> dict:
         issues: list[dict] = []
+        notes: list[str] = []
         counted = 0
+        sagas_seen: dict[str, dict] = {}  # saga name -> {"parts", "have", "library", "path"}
         for lib in self.libraries():
             if names and lib["name"] not in names:
                 continue
@@ -78,6 +81,8 @@ class Health:
                     issues.append({"type": "no_poster", **where, "title": local["title"],
                                    "detail": "Pick a poster in Details and sort it again.", "fix": "open"})
                 g = it["guess"]
+                if online and local["kind"] == "movie":
+                    self._saga_parts(local, lib, sagas_seen, notes)
                 if local["kind"] == "movie":
                     part = g.get("part") or (int(m.group(1)) if (m := re.search(r"[ ._-]part ?(\d+)$", p.stem, re.I)) else None)
                     key = ("movie", local["title"].lower(), local.get("year"), part, g.get("edition"))
@@ -97,7 +102,19 @@ class Health:
                     issues.append({"type": "duplicate", "library": lib["name"], "path": paths[0], "paths": paths,
                                    "name": Path(paths[0]).name, "title": what,
                                    "detail": "Keep the one you want and delete the other yourself.", "fix": "open"})
+            checked_online = set()
+            if online:
+                shows = {}
+                for (show_id, title, season), eps in seasons.items():
+                    shows.setdefault((show_id, title), set()).update((season, e) for e in eps)
+                for (show_id, title), have in shows.items():
+                    found = self._show_gaps(show_id, title, have, lib, notes)
+                    if found is not None:
+                        checked_online.add(show_id)
+                        issues.extend(found)
             for (show_id, title, season), eps in seasons.items():
+                if show_id in checked_online:
+                    continue
                 if not eps or season == 0 or season > 1900:  # specials, and daily shows numbered by year
                     continue
                 gaps = [e for e in range(1, max(eps) + 1) if e not in eps]
@@ -108,11 +125,94 @@ class Health:
                                    + (" and more" if len(gaps) > 30 else "") + f" (has up to E{max(eps):02d}).",
                                    "fix": None})
             issues.extend(self._leftovers(root, lib))
+        for name, sg in sagas_seen.items():
+            today = time.strftime("%Y-%m-%d")
+            missing = [p for p in sg["parts"] if p["released"] and p["released"] <= today
+                       and p["id"] not in sg["have_ids"] and (p["title"].lower(), p["year"]) not in sg["have"]]
+            if missing:
+                issues.append({"type": "missing_saga", "library": sg["library"], "path": sg["path"], "name": name,
+                               "title": name, "fix": None,
+                               "detail": f"Has {len(sg['parts']) - len(missing)} of {len(sg['parts'])}. Missing: "
+                               + ", ".join(f"{p['title']} ({p['year']})" if p["year"] else p["title"] for p in missing)})
         for i in issues:
             i["id"] = _id(i["type"], i["path"], i.get("detail", ""))
             i["label"] = TYPES[i["type"]]
         return {"time": time.time(), "videos": counted, "libraries": [l["name"] for l in self.libraries()],
-                "issues": issues}
+                "online": online, "notes": sorted(set(notes)), "issues": issues}
+
+    # ----------------------------------------------------------------- online
+    def _site_for(self, ids: dict[str, str], kind: str) -> tuple[str, str] | None:
+        """The best site this title has an id for: your chosen site first, then the others that are set up."""
+        P = self.svc.providers
+        order = [P.choice(kind), "tmdb", "tvdb", "tvmaze", "trakt", "fake"]
+        for site in dict.fromkeys(order):
+            if ids.get(site) and site in ("tmdb", "tvdb", "tvmaze", "trakt", "fake") and P.configured(site):
+                if site == "fake" and not P.sites_include_fake():
+                    continue
+                return site, ids[site]
+        return None
+
+    def _local_ids(self, kind: str, local_id: str) -> dict[str, str]:
+        from .providers.local import _ids, parse_nfo
+        nfo = Path(local_id) / "tvshow.nfo" if kind == "tv" else Path(local_id)
+        r = parse_nfo(nfo)
+        return _ids(r) if r is not None else {}
+
+    def _show_gaps(self, show_id, title, have, lib, notes) -> list[dict] | None:
+        site = self._site_for(self._local_ids("tv", show_id), "tv")
+        if not site:
+            notes.append(f"{title}: its .nfo has no id for a site you have set up, so only gaps inside seasons are shown.")
+            return None
+        try:
+            eps = self.svc.providers.get(site[0]).episode_list(site[1])
+        except (ProviderError, Exception) as e:  # one show's site trouble must not stop the check
+            notes.append(f"{title}: {e}")
+            return None
+        today = time.strftime("%Y-%m-%d")
+        aired = [e for e in eps if e.season > 0 and e.episode and (e.aired and e.aired <= today)]
+        by_season: dict[int, list[int]] = defaultdict(list)
+        for e in aired:
+            if (e.season, e.episode) not in have:
+                by_season[e.season].append(e.episode)
+        totals = defaultdict(int)
+        for e in aired:
+            totals[e.season] += 1
+        out = []
+        for season, miss in sorted(by_season.items()):
+            miss = sorted(set(miss))
+            whole = len(miss) == totals[season]
+            detail = (f"The whole season is missing ({len(miss)} episodes)." if whole else
+                      "Missing " + ", ".join(f"E{e:02d}" for e in miss[:30]) + (" and more" if len(miss) > 30 else "")
+                      + f" of {totals[season]} aired.")
+            out.append({"type": "missing_episodes", "library": lib["name"], "path": show_id,
+                        "name": f"{title} season {season}", "title": f"{title} · Season {season}", "detail": detail,
+                        "fix": None})
+        return out
+
+    def _saga_parts(self, local, lib, sagas_seen, notes):
+        ids = self._local_ids("movie", local["id"])
+        site = self._site_for(ids, "movie")
+        title_key = (local["title"].lower(), local.get("year"))
+        for sg in sagas_seen.values():  # already known as part of a saga: just tick it off
+            if title_key in {(p["title"].lower(), p["year"]) for p in sg["parts"]} or (site and site[1] in {p["id"] for p in sg["parts"]}):
+                sg["have"].add(title_key)
+                if site:
+                    sg["have_ids"].add(site[1])
+                return
+        if not site:
+            return
+        try:
+            name, parts = self.svc.providers.get(site[0]).collection_parts(site[1])
+        except (ProviderError, Exception) as e:
+            if "no sagas" not in str(e):
+                notes.append(f"{local['title']}: {e}")
+            return
+        if not name:
+            return
+        sg = sagas_seen.setdefault(name, {"parts": parts, "have": set(), "have_ids": set(), "library": lib["name"],
+                                          "path": str(Path(local["id"]).parent.parent)})
+        sg["have"].add(title_key)
+        sg["have_ids"].add(site[1])
 
     def _job(self, it, local, lib) -> dict:
         job = make_job(it, local)

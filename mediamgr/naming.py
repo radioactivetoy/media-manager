@@ -71,20 +71,23 @@ PRESETS = {
                    "description": "Movies/M/The Matrix (1999)/..., TV/S/Severance (2022)/... (ignores The, A, An)",
                    "movie": "{first}/{title} ({year})/{title} ({year})",
                    "episode": "{first}/{show} ({year})/Season {season:02d}/{show} - S{season:02d}E{episode} - {episode_title}"},
+    "sagas": {"name": "Saga folders for movies",
+              "description": "Movies/The Matrix Collection/The Matrix (1999)/...; movies in no saga stay at the top; TV as standard",
+              "movie": "{collection}/{title} ({year})/{title} ({year})", "episode": STD_EPISODE},
     "flat": {"name": "Flat, no movie or season folders",
              "description": "Movies/The Matrix (1999).mkv and TV/Show/Show - S01E01 - Episode.mkv",
              "movie": "{title} ({year})", "episode": "{show}/{show} - S{season:02d}E{episode} - {episode_title}"},
 }
 
 FIELDS = {
-    "movie": ["title", "year", "edition", "first", "tmdb", "imdb", "plex_id", "jellyfin_id",
+    "movie": ["title", "year", "edition", "first", "collection", "tmdb", "imdb", "plex_id", "jellyfin_id",
               "quality", "resolution", "vcodec", "hdr", "acodec", "channels"],
     "episode": ["show", "year", "season", "episode", "episode_title", "first", "tmdb", "tvdb", "imdb", "plex_id",
                 "jellyfin_id", "quality", "resolution", "vcodec", "hdr", "acodec", "channels"],
 }
 MEDIA_FIELDS = {"quality", "resolution", "vcodec", "hdr", "acodec", "channels"}
 SAMPLE = {
-    "movie": {"title": "The Matrix", "year": 1999, "edition": "", "tmdb": "603", "imdb": "tt0133093",
+    "movie": {"title": "The Matrix", "year": 1999, "edition": "", "collection": "The Matrix Collection", "tmdb": "603", "imdb": "tt0133093",
               "resolution": "1080p", "vcodec": "HEVC", "hdr": "", "acodec": "EAC3", "channels": "5.1"},
     "episode": {"show": "Severance", "year": 2022, "season": 1, "episode": "01", "episode_title": "Good News About Hell",
                 "tmdb": "95396", "tvdb": "371980", "imdb": "tt11280740",

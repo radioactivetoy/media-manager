@@ -305,7 +305,8 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
 
     @app.post("/api/health/check")
     def api_health_check(req: dict):
-        report = svc.health.check(req.get("libraries") or None, naming=req.get("naming", True))
+        report = svc.health.check(req.get("libraries") or None, naming=req.get("naming", True),
+                                  online=bool(req.get("online")))
         svc.health.save_last(report)
         return report
 

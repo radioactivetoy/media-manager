@@ -71,6 +71,13 @@ def _ids(root) -> dict[str, str]:
     return ids
 
 
+def _set_name(root) -> str:
+    s = root.find("set")
+    if s is None:
+        return ""
+    return (s.findtext("name") or s.text or "").strip()
+
+
 def _rating(root) -> float | None:
     for path in ("rating", "ratings/rating/value"):
         try:
@@ -174,6 +181,7 @@ class LocalProvider(Provider):
             release_date=_t(r, "premiered") or _t(r, "releasedate"), imdb_id=ids.get("imdb", ""), tmdb_id=ids.get("tmdb", ""),
             poster_url=_url(_image(folder, f"{stem}-poster", "poster", "folder", "cover")),
             fanart_url=_url(_image(folder, f"{stem}-fanart", "fanart", "backdrop")), extra_art=extra,
+            collection=_set_name(r),
         )
 
     def _show(self, id):

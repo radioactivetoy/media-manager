@@ -68,6 +68,7 @@ Settings → Sorting → **Naming preset** fills in the two templates below. Bui
 | Quality in the file name | `The Matrix (1999)/The Matrix (1999) - 1080p HEVC.mkv` | `... - Good News About Hell - 2160p HEVC Dolby Vision.mkv` |
 | Year folders for movies | `1999/The Matrix (1999)/The Matrix (1999).mkv` | standard |
 | A to Z folders | `M/The Matrix (1999)/...` | `S/Severance (2022)/Season 01/...` |
+| Saga folders for movies | `The Matrix Collection/The Matrix (1999)/...` (movies in no saga stay at the top) | standard |
 | Flat | `The Matrix (1999).mkv` (pictures named `The Matrix (1999)-poster.jpg`) | `Severance/Severance - S01E01 - ....mkv` |
 
 Edit the templates to make your own; the box under them shows the result for two sample titles as you type.
@@ -83,7 +84,8 @@ Templates are paths relative to the library, without the extension. Default:
 | Movie | `{title} ({year})/{title} ({year})` | `The Matrix (1999)/The Matrix (1999).mkv` |
 | Episode | `{show} ({year})/Season {season:02d}/{show} - S{season:02d}E{episode} - {episode_title}` | `Severance (2022)/Season 01/Severance - S01E01 - Good News About Hell.mkv` |
 
-Fields: movies `{title}`, `{year}`, `{edition}`; episodes `{show}`, `{year}` (first-aired year), `{season}`,
+Fields: movies `{title}`, `{year}`, `{edition}`, `{collection}` (the saga, from TMDB or the movie's `.nfo`; a saga
+folder also gets the saga's poster and background); episodes `{show}`, `{year}` (first-aired year), `{season}`,
 `{episode}` (already zero-padded; multi-episode files give `01-E02`), `{episode_title}`. Both: `{first}` (first
 letter, ignoring The/A/An), `{tmdb}`, `{imdb}`, `{tvdb}` (episodes), `{plex_id}` (`{tmdb-603}`, TheTVDB for shows),
 `{jellyfin_id}` (`[tmdbid-603]`), and from the video itself `{quality}` (`2160p HEVC HDR10`), `{resolution}`,

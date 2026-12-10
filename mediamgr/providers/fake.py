@@ -56,6 +56,15 @@ def solid_png(rgb: tuple[int, int, int], w: int = 40, h: int = 60) -> bytes:
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+COLLECTIONS = {"The Matrix": "The Matrix Collection", "Toy Story 3": "Toy Story Collection", "Dune": "Dune Collection",
+               "Blade Runner 2049": "Blade Runner Collection", "The Godfather": "The Godfather Collection"}
+
+
+SAGA_EXTRA = {"The Matrix Collection": [("The Matrix Reloaded", 2003), ("The Matrix Revolutions", 2003)],
+              "Toy Story Collection": [("Toy Story", 1995), ("Toy Story 2", 1999)],
+              "Dune Collection": [("Dune: Part Two", 2024)]}
+
+
 class FakeProvider(Provider):
     """Catalog = built-in demo titles, or a JSON file {"movies": [...], "shows": [...]} (see tools/catalog_from_expected.py)."""
     name = "fake"
@@ -88,7 +97,9 @@ class FakeProvider(Provider):
             raise ProviderError(f"fake: no movie {id}")
         return MovieMeta(provider="fake", id=id, title=x["title"], year=x["year"], overview=x.get("overview", ""),
                          genres=x.get("genres", []), runtime=x.get("runtime"), rating=7.1, release_date=f"{x['year']}-05-01",
-                         imdb_id=f"tt00{id}", poster_url=f"fake://{id}/poster", fanart_url=f"fake://{id}/fanart")
+                         imdb_id=f"tt00{id}", poster_url=f"fake://{id}/poster", fanart_url=f"fake://{id}/fanart",
+                         collection=x.get("collection") or COLLECTIONS.get(x["title"], ""),
+                         collection_poster=f"fake://{id}/collection-poster" if (x.get("collection") or COLLECTIONS.get(x["title"])) else None)
 
     def show(self, id):
         x = next((s for s in self.shows if s["id"] == id), None)
@@ -98,6 +109,23 @@ class FakeProvider(Provider):
                         genres=x.get("genres", []), network=x.get("network", ""), status="Running", premiered=f"{x['year']}-01-10",
                         rating=8.0, poster_url=f"fake://{id}/poster", fanart_url=f"fake://{id}/fanart",
                         season_posters={n: f"fake://{id}/season{n}" for n in x["seasons"]})
+
+    def collection_parts(self, movie_id):
+        m = self.movie(movie_id)
+        if not m.collection:
+            return "", []
+        parts = [{"id": x["id"], "title": x["title"], "year": x["year"], "released": f"{x['year']}-05-01"}
+                 for x in self.movies if (x.get("collection") or COLLECTIONS.get(x["title"])) == m.collection]
+        have = {(p["title"], p["year"]) for p in parts}
+        parts += [{"id": f"{m.collection}:{t}", "title": t, "year": y, "released": f"{y}-05-01"}
+                  for t, y in SAGA_EXTRA.get(m.collection, []) if (t, y) not in have]
+        return m.collection, sorted(parts, key=lambda p: p["year"] or 0)
+
+    def episode_list(self, show_id):
+        x = next((s for s in self.shows if s["id"] == show_id), None)
+        if not x:
+            raise ProviderError(f"fake: no show {show_id}")
+        return [self.episode(show_id, int(sn), e) for sn, n in x["seasons"].items() for e in range(1, n + 1)]
 
     def episode(self, show_id, season, episode):
         x = next((s for s in self.shows if s["id"] == show_id), None)

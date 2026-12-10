@@ -85,7 +85,32 @@ class TMDBProvider(HttpMixin, Provider):
             runtime=d.get("runtime"), rating=d.get("vote_average"), release_date=d.get("release_date", ""),
             imdb_id=d.get("imdb_id") or "", tmdb_id=str(d["id"]),
             poster_url=_img(d.get("poster_path")), fanart_url=_img(d.get("backdrop_path")),
+            collection=(d.get("belongs_to_collection") or {}).get("name") or "",
+            collection_poster=_img((d.get("belongs_to_collection") or {}).get("poster_path")),
+            collection_fanart=_img((d.get("belongs_to_collection") or {}).get("backdrop_path")),
         )
+
+    def collection_parts(self, movie_id):
+        d = self._get(f"/movie/{movie_id}")
+        c = d.get("belongs_to_collection")
+        if not c:
+            return "", []
+        cd = self._get(f"/collection/{c['id']}", allow_404=True) or {}
+        return c.get("name", ""), [{"id": str(p["id"]), "title": p.get("title", ""), "year": year_of(p.get("release_date")),
+                                    "released": p.get("release_date") or ""} for p in cd.get("parts") or []]
+
+    def episode_list(self, show_id):
+        d = self._get(f"/tv/{show_id}")
+        out = []
+        for s in d.get("seasons") or []:
+            n = s.get("season_number")
+            if n is None:
+                continue
+            sd = self._get(f"/tv/{show_id}/season/{n}", allow_404=True) or {}
+            for e in sd.get("episodes") or []:
+                out.append(EpisodeMeta(season=n, episode=e["episode_number"], title=e.get("name", ""),
+                                       aired=e.get("air_date") or ""))
+        return out
 
     def _show(self, id):
         d = self._fill(f"/tv/{id}", self._get(f"/tv/{id}", append_to_response="external_ids"), ("overview",))

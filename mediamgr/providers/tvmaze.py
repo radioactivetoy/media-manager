@@ -78,6 +78,11 @@ class TVmazeProvider(HttpMixin, Provider):
                            aired=e.get("airdate") or "", rating=(e.get("rating") or {}).get("average"),
                            still_url=(e.get("image") or {}).get("original"))
 
+    def episode_list(self, show_id):
+        data = self._get_json(f"{API}/shows/{show_id}/episodes", params={"specials": "1"}) or []
+        return [EpisodeMeta(season=e.get("season") or 0, episode=e.get("number") or 0, title=e.get("name") or "",
+                            aired=e.get("airdate") or "") for e in data if e.get("number")]
+
     def episode_by_date(self, show_id, date):
         data = self._get_json(f"{API}/shows/{show_id}/episodesbydate", params={"date": date}, allow_404=True)
         if not data:

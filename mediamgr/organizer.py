@@ -195,6 +195,7 @@ class Organizer:
         template = self.templates(job.get("preset"))[0]
         warnings: list[str] = []
         fields = naming.with_extras("movie", {"title": m.title, "year": m.year or "", "edition": job.get("edition") or "",
+                                              "collection": m.collection or "",
                                               "tmdb": m.tmdb_id, "imdb": m.imdb_id, **self._media_fields(template, src, warnings)})
         try:
             rel = naming.render(template, **fields)
@@ -228,6 +229,14 @@ class Organizer:
                 if url:
                     plan.ops.append(Op("image", str(folder / (f"{dst.stem}-{kind}" if flat else kind)), url=url,
                                        shared=not flat))
+        # Saga folder (a template folder made of {collection}): its own poster and background, shared by the saga.
+        segs = template.split("/")[:-1]
+        cidx = next((i for i, seg in enumerate(segs) if "{collection" in seg), None)
+        if cidx is not None and m.collection and self.s.download_images:
+            saga = lib / naming.render("/".join(segs[:cidx + 1]), **fields)
+            for kind, url in (("poster", m.collection_poster), ("fanart", m.collection_fanart)):
+                if url and saga != folder and saga != lib:
+                    plan.ops.append(Op("image", str(saga / kind), url=url, shared=True))
         if not m.year:
             plan.warnings.append("The site has no release year for this movie.")
         return plan
