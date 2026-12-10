@@ -314,8 +314,23 @@ main{flex:1;min-height:0;display:flex}
 .panel h3.sub { font-size: 13px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line, #2a2a2a); text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #999); }
 
 .folder-list{display:grid;gap:6px}
-.folder-head,.folder-row{display:grid;grid-template-columns:minmax(120px,1fr) 130px minmax(160px,2fr) 40px;gap:8px;align-items:center}
+.folder-head,.folder-row{display:grid;grid-template-columns:minmax(120px,1fr) 130px minmax(160px,2fr) 84px 40px;gap:8px;align-items:center}
 .folder-head{padding:0 2px}
 .folder-row .fr-del{min-height:38px;padding:6px 10px}
-@media (max-width:700px){.folder-head{display:none}.folder-row{grid-template-columns:1fr 110px 40px}.folder-row .fr-path{grid-column:1/-1;grid-row:2}}
+@media (max-width:700px){.folder-head{display:none}.folder-row{grid-template-columns:1fr 110px 40px}.folder-row .fr-path{grid-column:1/-1;grid-row:2}.folder-row .fr-watch{grid-row:3}}
 .ticon.k-movies,.ticon.k-tv,.ticon.k-unsorted{color:var(--ink)}
+
+dialog.wide{width:min(900px,calc(100vw - 32px))}
+.pv-filters{display:flex;gap:4px;flex-wrap:wrap}
+.pv-list{max-height:min(60vh,600px);overflow:auto;border:1px solid var(--line);border-radius:10px}
+.pv-row{display:grid;grid-template-columns:130px minmax(0,1fr);gap:12px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.pv-row:last-child{border-bottom:0}
+.pv-main>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv-main .bad,.pv-main .warnc{white-space:normal}
+.pv-act{align-self:start;font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;text-align:center;background:var(--surface2)}
+.pv-main .bad{color:var(--bad)}
+.pv-act.bad{color:#fff;background:var(--bad)}.pv-act.warn{background:#7a5a00;color:#fff}
+.warnc{color:light-dark(#8a6100,#e3b341)}
+.fr-watch{font-size:14px;white-space:nowrap}
+.auto-box{margin-bottom:16px}
+.small.ok{color:var(--good)}.small.bad,.auto-box .bad{color:var(--bad)}

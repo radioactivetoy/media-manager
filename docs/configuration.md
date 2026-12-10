@@ -38,6 +38,24 @@ over these variables.
 Keys entered in Settings are stored in `/config/settings.json` (readable only by the app's user) and shown
 masked as "set". They are never sent anywhere except to their own site.
 
+## Automatic sorting settings
+
+Set in Settings > Automatic sorting and kept in `settings.json`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `folders[].watch` | false | per Unsorted folder: sort new downloads there on their own |
+| `watch_minutes` | 5 | how often watch folders and the torrent client are checked |
+| `auto_min_score` | 90 | only matches at least this sure (50 to 100) are sorted |
+| `auto_mode` | (default action) | `move`, `hardlink` or `copy` for watch folders |
+| `auto_movies_to`, `auto_tv_to` | | library name, needed when you have several of a kind |
+| `torrent_client` | off | `qbittorrent` or `transmission` (3.0 or newer, for labels) |
+| `torrent_url`, `torrent_user`, `torrent_password` | | the client's Web UI / RPC address and login |
+| `torrent_tag` | `mediamgr` | only finished torrents with this tag or label are sorted |
+| `torrent_done_tag`, `torrent_check_tag` | `mediamgr-sorted`, `mediamgr-check` | put on the torrent afterwards |
+| `torrent_path_map` | | `client path=container path`, several separated by commas |
+| `torrent_mode` | `hardlink` | keeps seeding |
+
 ## Naming presets
 
 Settings → Sorting → **Naming preset** fills in the two templates below. Built in:
@@ -95,6 +113,7 @@ Changing the password signs out every other session.
 | `auth.json`, `session.key` | the login hash and the cookie signing key |
 | `history.jsonl` | one line per sort, used by History and Undo |
 | `artwork.json` | the posters and other images you picked by hand, per title |
+| `auto.jsonl` | the last 300 automatic runs (watch folders and torrents), shown in History |
 | `cache.db` (+ `-wal`, `-shm`) | remembered scans: matches, your picks, site answers and video details. Safe to delete; settings `cache_days` (default 30, 0 = keep) sets when unused entries are forgotten |
 | `backup/` | `.nfo` files and pictures replaced when updating titles already in the library (for undo) |
 

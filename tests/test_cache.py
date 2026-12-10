@@ -85,3 +85,15 @@ def test_state_and_cache_api(service, media):
     assert c.put("/api/config", json={"cache_days": "x"}).status_code == 400
     assert c.put("/api/config", json={"cache_days": 7}).status_code == 200
     assert c.get("/api/config").json()["cache_days"] == 7
+
+
+def test_subfolders_of_a_scanned_folder_count_as_scanned(service, media):
+    root = (media / "source").resolve()
+    service.scan_and_match(str(root))
+    sub = service.cache.scanned(str(root / "complete"))
+    assert sub and sub["via"] == str(root)
+    res = service.scan_and_match(str(root / "complete"))
+    matched = [i for i in res["items"] if i["match"]]
+    assert matched and all(i.get("cached") for i in matched)  # straight from the parent's scan
+    service.scan_and_match(str(root / "manual"), recursive=False)
+    assert service.cache.scanned(str(root / "manual"))["recursive"] is False

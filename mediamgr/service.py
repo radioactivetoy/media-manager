@@ -18,6 +18,8 @@ class Service:
         self.cache = Cache(self.settings.config_dir)
         self.providers = Providers(self.settings, self.cache)
         self.organizer = Organizer(self.settings, self.providers)
+        from .auto import AutoSorter
+        self.auto = AutoSorter(self)
 
     def reload(self):
         self.providers.reset()

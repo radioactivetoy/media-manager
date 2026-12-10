@@ -8,6 +8,7 @@ mediamgr scan PATH [--json] [--no-match] [--no-recursive]
 mediamgr sort PATH [--yes] [--mode move|hardlink|copy] [--min-confidence 0.8] [--no-recursive]
               [--movies LIBRARY] [--tv LIBRARY]
 mediamgr info FILE... [--json]                        resolution, codecs, audio/subtitle tracks
+mediamgr auto                                         one run of watch folders and tagged torrents
 mediamgr history [--limit 50]
 mediamgr undo ID
 mediamgr set-password USER [--password ...]
@@ -19,6 +20,8 @@ mediamgr set-password USER [--password ...]
   every file whose match score is at least `--min-confidence`; the rest are listed for you to do in the web page.
   PATH can be a folder or one file. With several Movies or TV shows libraries, say which one with
   `--movies NAME` / `--tv NAME` (the name from Settings, or the path); otherwise those files are listed as needing it.
+- **auto** does one run of the automatic sorting (watch folders and tagged torrents), as set up in Settings.
+  The web server already does this every few minutes; use it from cron if you prefer.
 - **history** shows past sorts with their IDs; **undo ID** reverses one.
 - **set-password** creates or resets the web login (asks for the password when `--password` is omitted).
 

@@ -27,6 +27,8 @@ written to the media folders until you sort.
 
 - A video is forgotten once it is sorted, or when its file is gone. A file that changed (new size or date) is
   looked up again.
+- Scanning a folder with *Include subfolders* also covers every folder below it: opening a subfolder later shows
+  its results straight away.
 - **Look up again** (shown above remembered results) asks the sites afresh but keeps what you chose yourself.
 - Anything unused for 30 days is forgotten. Change the number of days, or forget everything now, in Settings
   under *Remembered scans* (0 days keeps it until sorted or forgotten by hand).
@@ -98,6 +100,13 @@ the same batch, it is skipped with a warning.
 **Move** renames the file into the library. **Hardlink** keeps the original for seeding and adds a second name
 in the library at no extra space (only on the same disk; otherwise it copies). **Copy** leaves the original.
 
+### Sort preview (dry run)
+
+**Sort selected** first shows the whole sort as a list: for each title what happens (Move, Hardlink, Copy,
+Update metadata, Skipped or Can't sort), where it comes from and where it goes, and what else is written
+(.nfo, pictures, subtitles), with any warnings. Filter by action, **Download report** saves it as a CSV file,
+and nothing moves until you press **Sort**. The command line does the same: `mediamgr sort` without `--yes`.
+
 ### Several libraries
 
 In Settings, under **Folders**, list as many folders as you like. Each has a name (shown in the folder tree) and a
@@ -116,6 +125,26 @@ Tick it and sort again (for example after **Change** or a new naming preset):
   are removed once no video is left in it.
 
 Everything replaced or removed is kept in `/config/backup`, so **Undo** in History puts it all back.
+
+## Automatic sorting
+
+Off until you turn it on, in Settings under **Automatic sorting**. Only matches at least as sure as
+*Sort only matches of at least* (default 90%) are sorted; everything else stays where it is and is listed in
+**History** under *Waiting for you*, with the reason and an **Open** button. Every *Check every* minutes
+(default 5) the app looks again; **Run now** in History does it straight away, and `mediamgr auto` does one run
+from the command line.
+
+- **Watch folders:** tick **Watch** on any Unsorted folder in Settings > Folders. Files changed in the last
+  2 minutes are left for the next run, so nothing is moved while it is still being written. Uses *Action for
+  watch folders* (or the default action). Hardlinked or copied originals are not sorted twice.
+- **Torrents:** pick qBittorrent or Transmission, its address, user and password, and press **Test
+  connection**. Only finished torrents with your tag (qBittorrent) or label (Transmission), `mediamgr` by
+  default, are sorted, so you decide per torrent. Afterwards the tag is swapped for `mediamgr-sorted`, or for
+  `mediamgr-check` when something in it needs you. Torrents are hardlinked by default so they keep seeding.
+  The download folder must be one of your Unsorted folders; if the client sees it under another path (two
+  containers), set **Path mapping**, e.g. `/downloads=/media/incoming`.
+- With several Movies or TV shows libraries, set *Movies go to* / *TV shows go to*; until then those files wait
+  for you.
 
 ## Data already in a folder (Local files)
 

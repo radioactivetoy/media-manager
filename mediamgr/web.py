@@ -75,9 +75,11 @@ class JobsReq(BaseModel):
     mode: str | None = None
 
 
-def create_app(service: Service | None = None) -> FastAPI:
+def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
     svc = service or Service()
     app = FastAPI(title="Media Manager", version=__version__)
+    if worker:
+        svc.auto.start()  # watch folders and torrent tags, in the background
     auth = Auth(svc.settings.config_dir)
     app.state.auth = auth
     open_paths = ("/login", "/healthz", "/api/auth/", "/static/")
@@ -253,6 +255,28 @@ def create_app(service: Service | None = None) -> FastAPI:
     def api_state(req: dict):
         """Remember picks, numbering and ticks made in the page (kept in /config, never in the media folders)."""
         return {"saved": svc.remember(req.get("items") or [])}
+
+    @app.get("/api/auto")
+    def api_auto():
+        return {**svc.auto.status(), "log": svc.auto.log(30), "waiting": svc.auto.waiting()}
+
+    @app.post("/api/auto/run")
+    def api_auto_run():
+        if not svc.auto.enabled():
+            raise HTTPException(400, "Turn on Watch for a folder, or set up a torrent client, first.")
+        return {"runs": svc.auto.run_once()}
+
+    @app.post("/api/torrent/test")
+    def api_torrent_test():
+        from .torrents import TorrentError, client_for
+        try:
+            c = client_for(svc.settings)
+            msg = c.test()
+            n = len(c.done_with_tag(svc.settings.torrent_tag))
+        except TorrentError as e:
+            raise HTTPException(400, str(e))
+        return {"message": f"Connected to {msg}. {n} finished torrent{'s' if n != 1 else ''} tagged "
+                           f"\"{svc.settings.torrent_tag}\" right now."}
 
     @app.get("/api/cache")
     def api_cache_stats():

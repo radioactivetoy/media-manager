@@ -35,7 +35,7 @@ def test_folders_built_from_old_settings_and_validated(tmp_path):
     with pytest.raises(ValueError):
         s.update({"folders": [{"path": "/x"}, {"path": "/x/"}]})
     s.update({"folders": [{"path": "/films/", "kind": "movies"}, {"name": "Series", "path": "/series", "kind": "tv"}]})
-    assert s.folder_list()[0] == {"name": "films", "path": "/films", "kind": "movies"}
+    assert s.folder_list()[0] == {"name": "films", "path": "/films", "kind": "movies", "watch": False}
     assert s.movies_dir == "/films" and s.tv_dir == "/series" and s.source_dirs == []
     assert s.find_folder("SERIES", "tv") == "/series" and s.find_folder("Series", "movies") == "Series"
 

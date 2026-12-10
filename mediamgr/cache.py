@@ -72,8 +72,16 @@ class Cache:
         self._run("INSERT OR REPLACE INTO folders VALUES (?,?,?)", (path, int(recursive), time.time()))
 
     def scanned(self, path: str) -> dict | None:
+        """Was this folder scanned, or a folder above it with Include subfolders on? Then its files are known."""
         rows = self._run("SELECT recursive, updated FROM folders WHERE path=?", (path,))
-        return {"recursive": bool(rows[0][0]), "time": rows[0][1]} if rows else None
+        if rows:
+            return {"recursive": bool(rows[0][0]), "time": rows[0][1]}
+        p = Path(path)
+        for parent in p.parents:
+            rows = self._run("SELECT recursive, updated FROM folders WHERE path=?", (str(parent),))
+            if rows and rows[0][0]:
+                return {"recursive": True, "time": rows[0][1], "via": str(parent)}
+        return None
 
     # --------------------------------------------------------------------- kv
     def get(self, ns: str, key: str, ttl: float | None = None):

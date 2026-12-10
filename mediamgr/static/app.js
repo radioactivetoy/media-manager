@@ -661,16 +661,7 @@ $("#sort-btn").addEventListener("click", async () => {
     .filter(([k, s]) => !$(s).hidden && !$(s).value && items.some((it) => it.match?.kind === k && !it.in_library));
   if (need.length) { toast(`Choose the ${need.map((n) => n[2]).join(" and the ")} library first (next to Sort selected).`); $(need[0][1]).focus(); return; }
   const mode = $("#mode").value;
-  const verb = { move: "Move", hardlink: "Hardlink", copy: "Copy" }[mode];
-  const inLib = items.filter((i) => i.in_library);
-  const moving = inLib.filter((i) => i.plan?.ok && i.plan.target !== i.path).length, lib = inLib.length - moving;
-  const fresh = items.length - inLib.length;
-  const parts = [];
-  if (fresh) parts.push(`${verb} ${fresh} file${fresh > 1 ? "s" : ""} into the library.`);
-  if (moving) parts.push(`Move ${moving} file${moving > 1 ? "s" : ""} already in a library to ${moving > 1 ? "their" : "its"} new place, with ${moving > 1 ? "their" : "its"} .nfo, pictures and subtitles.`);
-  if (lib) parts.push(`Rewrite the .nfo files and pictures of ${lib} file${lib > 1 ? "s" : ""} already in place.`);
-  const msg = parts.join("\n") + (inLib.length ? "\nWhat is replaced is kept, so History can undo it." : "") + "\n\nGo ahead?";
-  if (!confirm(msg)) return;
+  if (!(await sortPreview(items, mode))) return;
   const btn = $("#sort-btn");
   btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Sorting`;
   try {
@@ -680,11 +671,71 @@ $("#sort-btn").addEventListener("click", async () => {
       results.forEach((r, j) => { chunk[j].result = r; if (r.status === "done") chunk[j].selected = false; });
       render();
     }
+    folderResults.clear();  // other folders kept on screen may hold what was just sorted: the server knows best
     toast(`${items.filter((i) => i.result?.status === "done").length} of ${items.length} sorted`);
     refreshTree();
   } catch (e) { toast(e.message); }
   finally { btn.textContent = "Sort selected"; updateCount(); }
 });
+
+/* ---------- dry run: the whole sort as a list before anything moves ---------- */
+function previewRow(it, mode) {
+  const verb = { move: "Move", hardlink: "Hardlink", copy: "Copy" }[mode];
+  const p = it.plan;
+  let action, cls = "ok";
+  if (!p) { action = "Not checked"; cls = "bad"; }
+  else if (!p.ok) { action = "Can't sort"; cls = "bad"; }
+  else if (p.conflict || p.duplicate) { action = "Skipped"; cls = "warn"; }
+  else if (it.in_library && p.target === it.path) action = "Update metadata";
+  else if (it.in_library) action = "Move";
+  else action = verb;
+  const n = (k) => (p?.ops || []).filter((o) => o.kind === k && !o.exists).length;
+  const extra = p?.ok ? [["nfo", ".nfo"], ["image", "picture"], ["subtitle", "subtitle"], ["extra", "extra"]]
+    .map(([k, l]) => [n(k), l]).filter(([c]) => c).map(([c, l]) => `${c} ${l}${c > 1 && !l.startsWith(".") ? "s" : ""}`).join(", ") : "";
+  const notes = p ? (p.ok ? p.warnings : [p.error]) : ["Not planned yet: close and try again."];
+  return { it, action, cls, title: p?.title || it.match?.title || it.name, from: it.path, to: p?.ok ? p.target : "", extra, notes };
+}
+function sortPreview(items, mode) {
+  return new Promise(async (resolve) => {
+    const dlg = $("#preview-dialog");
+    const missing = items.filter((it) => !it.plan && it.match);
+    if (missing.length) await preview(missing);
+    const rows = items.map((it) => previewRow(it, mode));
+    const counts = rows.reduce((m, r) => ((m[r.action] = (m[r.action] || 0) + 1), m), {});
+    const sortable = rows.filter((r) => r.cls === "ok").length;
+    $("#pv-summary").textContent = Object.entries(counts).map(([a, c]) => `${a}: ${c}`).join(" · ")
+      + (rows.some((r) => r.it.in_library) ? ". What is replaced is kept, so History can undo it." : ". Nothing has moved yet.");
+    let filter = "all";
+    const draw = () => {
+      $("#pv-filters").innerHTML = ["all", ...Object.keys(counts)].map((a) => `<button class="filter ${a === filter ? "active" : ""}" data-a="${esc(a)}">${a === "all" ? "All" : esc(a)}<span class="c">${a === "all" ? rows.length : counts[a]}</span></button>`).join("");
+      $$("#pv-filters .filter").forEach((b) => b.addEventListener("click", () => { filter = b.dataset.a; draw(); }));
+      $("#pv-list").innerHTML = rows.filter((r) => filter === "all" || r.action === filter).map((r) => `<div class="pv-row">
+        <span class="pv-act ${r.cls}">${esc(r.action)}</span>
+        <div class="pv-main"><b>${esc(r.title)}</b>
+          <div class="mono small muted" title="${esc(r.from)}">${esc(libRel(r.from))}</div>
+          ${r.to && r.to !== r.from ? `<div class="mono small" title="${esc(r.to)}">→ ${esc(libRel(r.to))}</div>` : ""}
+          ${r.extra ? `<div class="small muted">+ ${esc(r.extra)}</div>` : ""}
+          ${r.notes.map((w) => `<div class="small ${r.cls === "bad" ? "bad" : "warnc"}">${esc(w)}</div>`).join("")}
+        </div></div>`).join("");
+    };
+    draw();
+    $("#pv-go").textContent = sortable ? `Sort ${sortable} file${sortable > 1 ? "s" : ""}` : "Nothing to sort";
+    $("#pv-go").disabled = !sortable;
+    const done = (v) => { dlg.close(); resolve(v); };
+    $("#pv-go").onclick = () => done(true);
+    $("#pv-cancel").onclick = () => done(false);
+    dlg.oncancel = (e) => { e.preventDefault(); done(false); };
+    $("#pv-report").onclick = () => {
+      const q = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
+      const csv = ["Action,Title,From,To,Also writes,Notes", ...rows.map((r) => [r.action, r.title, r.from, r.to, r.extra, r.notes.join(" | ")].map(q).join(","))].join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
+      a.download = `sort-preview-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.csv`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    dlg.showModal();
+  });
+}
 
 /* ---------- change match ---------- */
 let dialogItems = [];
@@ -886,7 +937,34 @@ function wireArtPicker(it, body) {
 $("#details").addEventListener("click", (e) => { if (e.target.id === "details") $("#details").close(); });
 
 /* ---------- history ---------- */
+function ago(t) {
+  const s = Math.round(Date.now() / 1000 - t);
+  return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : new Date(t * 1000).toLocaleString();
+}
+async function loadAuto() {
+  const a = await api("GET", "/api/auto").catch(() => null);
+  const box = $("#auto-box");
+  box.hidden = !a || (!a.enabled && !a.log.length);
+  if (box.hidden) return;
+  const what = [a.watching.length && `watching ${a.watching.join(", ")}`, a.torrent_client && `torrents tagged in ${a.torrent_client === "qbittorrent" ? "qBittorrent" : "Transmission"}`].filter(Boolean).join(" and ");
+  $("#auto-status").textContent = a.enabled ? `On: ${what}, every ${a.every_minutes} min. Last run ${a.last_run ? ago(a.last_run) : "not yet"}.` : "Off. Turn it on in Settings.";
+  $("#auto-run").hidden = !a.enabled;
+  $("#auto-waiting").innerHTML = a.waiting.length
+    ? `<h3 class="sub">Waiting for you (${a.waiting.length})</h3>` + a.waiting.map((w) => `<div class="hrow"><div><div class="t">${esc(w.name)}</div><div class="small muted">${esc(w.why)}${w.match ? ` · best guess: ${esc(w.match)}` : ""} · ${esc(w.source)}</div></div><div><button class="btn" data-dir="${esc(dirUp(w.path, 1))}">Open</button></div></div>`).join("")
+    : `<p class="small muted">Nothing waiting for you.</p>`;
+  $$("#auto-waiting button[data-dir]").forEach((b) => b.addEventListener("click", async () => { showPage("sort"); await revealFolder(b.dataset.dir); }));
+  $("#auto-log").innerHTML = a.log.length ? a.log.map((e) => `<div class="small" style="margin:6px 0"><b>${esc(e.source)}</b> · ${ago(e.time)} · ${(e.sorted || []).length} sorted, ${(e.waiting || []).length} waiting${e.tagged ? ` · tagged ${esc(e.tagged)}` : ""}${(e.errors || []).map((x) => `<div class="bad">${esc(x)}</div>`).join("")}${e.error && !(e.errors || []).length ? `<div class="bad">${esc(e.error)}</div>` : ""}</div>`).join("") : `<p class="small muted">No runs yet.</p>`;
+}
+$("#auto-run").addEventListener("click", async () => {
+  const b = $("#auto-run"); b.disabled = true; b.innerHTML = `<span class="spinner"></span> Running`;
+  try { const r = await api("POST", "/api/auto/run"); const n = r.runs.reduce((s, x) => s + (x.sorted || []).length, 0); toast(`${n} sorted`); }
+  catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = "Run now";
+  loadHistory();
+});
+
 async function loadHistory() {
+  loadAuto();
   const rows = await api("GET", "/api/history");
   const box = $("#history");
   box.innerHTML = rows.length ? "" : `<div class="empty-state">Nothing sorted yet.</div>`;
@@ -921,6 +999,14 @@ async function loadSettings() {
   }).join("");
   $("#f-fanart").placeholder = c.fanart_api_key ? "saved, leave empty to keep" : "not set";
   fillFolderList(c.folders || []);
+  for (const el of $$("#auto-panel [name]")) if (el.type !== "password" && !["auto_movies_to", "auto_tv_to"].includes(el.name)) el.value = c[el.name] ?? "";
+  $("#f-tpass").value = ""; $("#f-tpass").placeholder = c.torrent_password ? "saved, leave empty to keep" : "";
+  for (const [kind, sel, key] of [["movies", "#f-auto-movies", "auto_movies_to"], ["tv", "#f-auto-tv", "auto_tv_to"]]) {
+    const libs = (c.folders || []).filter((f) => f.kind === kind);
+    $(sel).innerHTML = (libs.length > 1 ? `<option value="">Choose (needed: you have ${libs.length})</option>` : `<option value="">${libs.length ? esc(libs[0].name) : "No library yet"}</option>`)
+      + (libs.length > 1 ? libs.map((f) => `<option value="${esc(f.name)}">${esc(f.name)}</option>`).join("") : "");
+    $(sel).value = libs.some((f) => f.name === c[key]) ? c[key] : "";
+  }
   fillLibraries();
   langs = String(c.language || "en-US").split(",").map((x) => x.trim()).filter(Boolean); drawLangs(); $("#f-nfo").checked = c.write_nfo; $("#f-img").checked = c.download_images; $("#f-mi").checked = c.read_media_info !== false;
   $("#f-mode").value = c.mode; $("#f-min").value = c.min_video_mb; $("#f-cache-days").value = c.cache_days ?? 30; $("#f-mt").value = c.movie_template; $("#f-et").value = c.episode_template;
@@ -934,17 +1020,20 @@ function folderRow(f = { name: "", path: "", kind: "unsorted" }) {
   row.innerHTML = `<input class="fr-name" placeholder="Name, e.g. Kids movies" value="${esc(f.name)}" aria-label="Name">
     <select class="fr-kind" aria-label="Type">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}" ${k === f.kind ? "selected" : ""}>${l}</option>`).join("")}</select>
     <input class="fr-path mono" placeholder="/media/..." value="${esc(f.path)}" aria-label="Path" spellcheck="false">
+    <label class="check fr-watch" title="Sort new downloads here on their own (see Automatic sorting)"><input type="checkbox" ${f.watch ? "checked" : ""}> Watch</label>
     <button type="button" class="btn ghost fr-del" title="Remove from the list (the folder itself is not touched)" aria-label="Remove">✕</button>`;
   $(".fr-del", row).addEventListener("click", () => row.remove());
+  const kindChanged = () => { $(".fr-watch", row).style.visibility = $(".fr-kind", row).value === "unsorted" ? "visible" : "hidden"; };
+  $(".fr-kind", row).addEventListener("change", kindChanged); kindChanged();
   return row;
 }
 function fillFolderList(list) {
   const box = $("#folder-list");
-  box.innerHTML = `<div class="folder-head muted small"><span>Name</span><span>Type</span><span>Path</span><span></span></div>`;
+  box.innerHTML = `<div class="folder-head muted small"><span>Name</span><span>Type</span><span>Path</span><span></span><span></span></div>`;
   list.forEach((f) => box.appendChild(folderRow(f)));
 }
 $("#add-folder").addEventListener("click", () => { const r = folderRow(); $("#folder-list").appendChild(r); $(".fr-name", r).focus(); });
-const folderValues = () => $$("#folder-list .folder-row").map((r) => ({ name: $(".fr-name", r).value.trim(), kind: $(".fr-kind", r).value, path: $(".fr-path", r).value.trim() }))
+const folderValues = () => $$("#folder-list .folder-row").map((r) => ({ name: $(".fr-name", r).value.trim(), kind: $(".fr-kind", r).value, path: $(".fr-path", r).value.trim(), watch: $(".fr-watch input", r).checked }))
   .filter((f) => f.path);
 
 $("#settings-form").addEventListener("submit", async (e) => {
@@ -970,6 +1059,15 @@ $("#clear-cache").addEventListener("click", async () => {
   folderResults.clear(); treeCache.clear();
   toast("Forgotten. Folders will be looked up again when you scan them.");
   cacheStats();
+});
+
+$("#torrent-test").addEventListener("click", async () => {
+  const msg = $("#torrent-msg");
+  msg.innerHTML = `<span class="spinner"></span> Saving and connecting`;
+  $("#settings-form").requestSubmit();
+  await new Promise((r) => setTimeout(r, 700));
+  try { msg.textContent = (await api("POST", "/api/torrent/test")).message; msg.className = "small ok"; }
+  catch (e) { msg.textContent = e.message; msg.className = "small bad"; }
 });
 
 $("#check-keys").addEventListener("click", async () => {

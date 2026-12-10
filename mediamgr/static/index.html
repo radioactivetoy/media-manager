@@ -83,6 +83,14 @@
     <section class="page" id="page-history">
       <h1>History</h1>
       <p class="muted">Every sort is logged. Undo puts the files back and removes the .nfo files and artwork it wrote.</p>
+      <div class="panel auto-box" id="auto-box" hidden>
+        <div class="row" style="align-items:center;justify-content:space-between">
+          <div><h2 style="margin:0">Automatic sorting</h2><div class="small muted" id="auto-status"></div></div>
+          <button class="btn" type="button" id="auto-run">Run now</button>
+        </div>
+        <div id="auto-waiting"></div>
+        <details class="small"><summary>Recent runs</summary><div id="auto-log"></div></details>
+      </div>
       <div class="list" id="history"></div>
     </section>
 
@@ -142,6 +150,38 @@
           </div>
           <p class="muted small" id="cache-stats" style="margin:0"></p>
         </div>
+        <div class="panel" id="auto-panel">
+          <h2>Automatic sorting</h2>
+          <p class="muted small" style="margin:0">Off until you turn it on. <b>Watch folders:</b> tick <i>Watch</i> on an Unsorted folder above. <b>Torrents:</b> only finished torrents that carry your tag. Only matches at least as sure as the score below are sorted; everything else stays where it is and waits for you in History. Files changed in the last 2 minutes (still downloading or copying) wait for the next run.</p>
+          <div class="two">
+            <label class="field">Check every (minutes)<input name="watch_minutes" type="number" min="1" max="1440"></label>
+            <label class="field">Sort only matches of at least (%)<input name="auto_min_score" type="number" min="50" max="100"></label>
+          </div>
+          <div class="two">
+            <label class="field">Movies go to<select name="auto_movies_to" id="f-auto-movies"></select></label>
+            <label class="field">TV shows go to<select name="auto_tv_to" id="f-auto-tv"></select></label>
+          </div>
+          <label class="field" style="max-width:340px">Action for watch folders<select name="auto_mode"><option value="">Same as Default action</option><option value="move">Move</option><option value="hardlink">Hardlink</option><option value="copy">Copy</option></select></label>
+          <h3 class="sub">Torrent client</h3>
+          <div class="two">
+            <label class="field">Client<select name="torrent_client" id="f-tclient"><option value="">Off</option><option value="qbittorrent">qBittorrent</option><option value="transmission">Transmission</option></select></label>
+            <label class="field">Address<input name="torrent_url" placeholder="http://192.168.1.10:8080" spellcheck="false"></label>
+          </div>
+          <div class="two">
+            <label class="field">User<input name="torrent_user" autocomplete="off"></label>
+            <label class="field">Password<input type="password" name="torrent_password" id="f-tpass" autocomplete="new-password"></label>
+          </div>
+          <div class="two">
+            <label class="field">Sort torrents tagged <small>qBittorrent tag or Transmission label</small><input name="torrent_tag" spellcheck="false"></label>
+            <label class="field">Action for torrents<select name="torrent_mode"><option value="hardlink">Hardlink (keeps seeding)</option><option value="copy">Copy</option><option value="move">Move (stops seeding)</option></select></label>
+          </div>
+          <div class="two">
+            <label class="field">Then tag it<input name="torrent_done_tag" spellcheck="false"></label>
+            <label class="field">Or, if something needs you<input name="torrent_check_tag" spellcheck="false"></label>
+          </div>
+          <label class="field">Path mapping <small>only if the client sees the downloads under another path, e.g. /downloads=/media/incoming</small><input name="torrent_path_map" class="mono" spellcheck="false"></label>
+          <div class="row" style="align-items:center"><button type="button" class="btn" id="torrent-test" title="Saves first, then connects">Test connection</button><span class="small muted" id="torrent-msg"></span></div>
+        </div>
         <div class="row"><button class="btn primary" type="submit">Save settings</button><button class="btn" type="button" id="check-keys" title="Save first, then check">Check keys</button><span id="settings-msg" class="muted"></span></div>
         <div class="keycheck" id="check-result"></div>
       </form>
@@ -180,6 +220,20 @@
     <ul class="results" id="md-results"></ul>
     <div class="row" style="justify-content:flex-end"><button class="btn" value="cancel">Cancel</button></div>
   </form>
+</dialog>
+
+<dialog id="preview-dialog" class="wide">
+  <div class="dlg">
+    <h2>Sort preview</h2>
+    <p class="muted small" id="pv-summary" style="margin:0"></p>
+    <div class="pv-filters" id="pv-filters"></div>
+    <div class="pv-list" id="pv-list"></div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="btn ghost" type="button" id="pv-report">Download report</button>
+      <button class="btn" type="button" id="pv-cancel">Cancel</button>
+      <button class="btn primary" type="button" id="pv-go">Sort</button>
+    </div>
+  </div>
 </dialog>
 
 <dialog id="details" class="drawer"><div id="details-body"></div></dialog>

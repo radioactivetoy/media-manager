@@ -13,6 +13,7 @@ session.key
 history.jsonl
 artwork.json
 cache.db*
+auto.jsonl
 backup/
 *.gitbundle
 

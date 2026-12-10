@@ -8,7 +8,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 VALID_MODES = ("move", "copy", "hardlink")
-SECRET_FIELDS = ("tmdb_api_key", "tvdb_api_key", "tvdb_pin", "omdb_api_key", "trakt_client_id", "fanart_api_key")
+SECRET_FIELDS = ("tmdb_api_key", "tvdb_api_key", "tvdb_pin", "omdb_api_key", "trakt_client_id", "fanart_api_key",
+                 "torrent_password")
+TORRENT_CLIENTS = ("", "qbittorrent", "transmission")
 MOVIE_SITES = ("auto", "tmdb", "tvdb", "trakt", "omdb", "anilist", "fake")
 TV_SITES = ("auto", "tmdb", "tvdb", "tvmaze", "trakt", "omdb", "anilist", "fake")
 
@@ -49,6 +51,21 @@ class Settings:
     custom_presets: list[dict] = field(default_factory=list)  # [{id, name, movie, episode}] saved by the user
     movie_template: str = "{title} ({year})/{title} ({year})"
     episode_template: str = "{show} ({year})/Season {season:02d}/{show} - S{season:02d}E{episode} - {episode_title}"
+    # Automatic sorting (watch folders are switched on per folder in `folders`; torrents by tag)
+    watch_minutes: int = 5  # how often watch folders and the torrent client are checked
+    auto_min_score: int = 90  # only matches at least this sure (percent) are sorted without you
+    auto_mode: str = ""  # "" = the default action above
+    auto_movies_to: str = ""  # library name or path, needed when there are several
+    auto_tv_to: str = ""
+    torrent_client: str = ""  # "", qbittorrent or transmission
+    torrent_url: str = ""
+    torrent_user: str = ""
+    torrent_password: str = ""
+    torrent_tag: str = "mediamgr"  # only finished torrents with this tag (qBittorrent) or label (Transmission)
+    torrent_done_tag: str = "mediamgr-sorted"
+    torrent_check_tag: str = "mediamgr-check"  # something in it needs you
+    torrent_path_map: str = ""  # client path=container path, when the client sees the downloads elsewhere
+    torrent_mode: str = "hardlink"  # keeps seeding
     cache_days: int = 30  # forget scans and lookups not used for this many days (0 = keep until sorted or cleared)
     min_video_mb: int = 0  # ignore videos smaller than this (0 = keep all; samples are skipped by name anyway)
 
@@ -127,6 +144,20 @@ class Settings:
                     value = max(0, int(value))
                 except (TypeError, ValueError):
                     raise ValueError("Keep cache for must be a number of days (0 = until sorted or cleared).")
+            if key in ("auto_mode", "torrent_mode") and value and value not in VALID_MODES:
+                raise ValueError(f"mode must be one of {VALID_MODES}")
+            if key == "torrent_client" and (value or "") not in TORRENT_CLIENTS:
+                raise ValueError("The torrent client must be qBittorrent or Transmission.")
+            if key in ("watch_minutes", "auto_min_score"):
+                try:
+                    value = int(value)
+                except (TypeError, ValueError):
+                    raise ValueError(f"{key} must be a number") from None
+                value = max(1, min(value, 1440)) if key == "watch_minutes" else max(50, min(value, 100))
+            if key in ("torrent_tag", "torrent_done_tag", "torrent_check_tag"):
+                value = str(value or "").strip().replace(",", "")
+                if key == "torrent_tag" and not value:
+                    raise ValueError("The torrent tag can't be empty.")
             if key == "folders":
                 value = _clean_folders(value)
                 # The single-folder fields follow the list, for anything that still reads them.
@@ -156,7 +187,7 @@ def _clean_folders(value) -> list[dict]:
         if name.lower() in names:
             raise ValueError(f"Two folders are called {name!r}; give each its own name.")
         names.add(name.lower())
-        out.append({"name": name, "path": path, "kind": kind})
+        out.append({"name": name, "path": path, "kind": kind, "watch": bool(f.get("watch")) and kind == "unsorted"})
     if not out:
         raise ValueError("Add at least one folder.")
     return out

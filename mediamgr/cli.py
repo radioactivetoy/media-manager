@@ -24,7 +24,7 @@ def cmd_serve(args):
 
     from .web import create_app
 
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="info")
+    uvicorn.run(create_app(worker=True), host=args.host, port=args.port, log_level="info")
 
 
 def cmd_scan(args):
@@ -105,6 +105,20 @@ def cmd_history(args):
         print(f"{e['id']}  {e['mode']:8} {e['title']}{flag}\n    {e['source']} -> {e['target']}")
 
 
+def cmd_auto(args):
+    """One run of the automatic sorting (watch folders and tagged torrents), e.g. from cron."""
+    svc = Service()
+    if not svc.auto.enabled():
+        sys.exit("Automatic sorting is off: tick Watch on a folder or set up a torrent client in Settings.")
+    for r in svc.auto.run_once():
+        print(f"{r['source']}: {len(r.get('sorted', []))} sorted, {len(r.get('waiting', []))} waiting"
+              + (f", tagged {r['tagged']}" if r.get("tagged") else ""))
+        for w in r.get("waiting", []):
+            print(f"  ? {w['name']}: {w['why']}")
+        for e in r.get("errors", []):
+            print(f"  ! {e}")
+
+
 def cmd_undo(args):
     r = Service().organizer.undo(args.id)
     print(f"undone: {r['title']}")
@@ -152,6 +166,8 @@ def main(argv=None):
     p = sub.add_parser("history", help="list past sorts")
     p.add_argument("--limit", type=int, default=50)
     p.set_defaults(func=cmd_history)
+    p = sub.add_parser("auto", help="run the watch folders and tagged torrents once")
+    p.set_defaults(func=cmd_auto)
     p = sub.add_parser("undo", help="put a sorted item back where it came from")
     p.add_argument("id")
     p.set_defaults(func=cmd_undo)
