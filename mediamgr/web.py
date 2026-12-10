@@ -278,6 +278,23 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
         return {"message": f"Connected to {msg}. {n} finished torrent{'s' if n != 1 else ''} tagged "
                            f"\"{svc.settings.torrent_tag}\" right now."}
 
+    @app.get("/api/health")
+    def api_health_last():
+        return svc.health.last() or {}
+
+    @app.post("/api/health/check")
+    def api_health_check(req: dict):
+        report = svc.health.check(req.get("libraries") or None, naming=req.get("naming", True))
+        svc.health.save_last(report)
+        return report
+
+    @app.post("/api/health/repair")
+    def api_health_repair(req: dict):
+        out = svc.health.repair(req.get("ids") or [])
+        report = svc.health.check()
+        svc.health.save_last(report)
+        return {**out, "report": report}
+
     @app.get("/api/cache")
     def api_cache_stats():
         return svc.cache.stats()

@@ -95,7 +95,22 @@ def movie_nfo_for(video: Path) -> Path | None:
             r = parse_nfo(p)
             if r is not None and r.tag == "movie":
                 return p
+    # The video was renamed by hand: a folder with one video and one movie .nfo still belongs together.
+    lone = lone_nfo(video.parent)
+    if lone and parse_nfo(lone) is not None and parse_nfo(lone).tag == "movie":
+        return lone
     return None
+
+
+def lone_nfo(folder: Path) -> Path | None:
+    from ..scanner import VIDEO_EXTS
+    try:
+        files = [f for f in folder.iterdir() if f.is_file()]
+    except OSError:
+        return None
+    videos = [f for f in files if f.suffix.lower() in VIDEO_EXTS and "sample" not in f.stem.lower()]
+    nfos = [f for f in files if f.suffix.lower() == ".nfo" and f.name.lower() not in ("tvshow.nfo", "season.nfo")]
+    return nfos[0] if len(videos) == 1 and len(nfos) == 1 else None
 
 
 def show_root_for(video: Path, stop: list[Path]) -> Path | None:

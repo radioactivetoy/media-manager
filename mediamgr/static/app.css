@@ -141,8 +141,8 @@ h1{font-size:28px;line-height:1.15;letter-spacing:-.02em;margin:0;font-weight:80
 main{flex:1;min-height:0;display:flex}
 .page{display:none;flex:1;min-height:0}
 .page.active{display:flex}
-#page-history.active,#page-settings.active{display:block;overflow-y:auto;padding:28px clamp(16px,4vw,48px) 60px}
-#page-history>*,#page-settings>*{max-width:900px;margin-left:auto;margin-right:auto}
+#page-history.active,#page-health.active,#page-settings.active{display:block;overflow-y:auto;padding:28px clamp(16px,4vw,48px) 60px}
+#page-history>*,#page-health>*,#page-settings>*{max-width:900px;margin-left:auto;margin-right:auto}
 
 /* ---------- sort page: tree pane + results pane ---------- */
 .treepane{flex:0 0 auto;width:310px;min-width:220px;max-width:60vw;resize:horizontal;overflow:auto;border-right:1px solid var(--line);background:var(--surface);padding:10px 6px 24px}
@@ -334,3 +334,9 @@ dialog.wide{width:min(900px,calc(100vw - 32px))}
 .fr-watch{font-size:14px;white-space:nowrap}
 .auto-box{margin-bottom:16px}
 .small.ok{color:var(--good)}.small.bad,.auto-box .bad{color:var(--bad)}
+
+.health-row{grid-template-columns:24px minmax(0,1fr) auto;align-items:start}
+.health-row .chip{font-size:12px;margin-right:6px;vertical-align:1px}
+.health-row .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.health-bar{position:sticky;bottom:0;display:flex;gap:10px;align-items:center;justify-content:flex-end;padding:12px 0;background:var(--bg);border-top:1px solid var(--line);margin-top:12px}
+#page-health .filters{margin:12px auto}

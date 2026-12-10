@@ -113,6 +113,7 @@ Changing the password signs out every other session.
 | `auth.json`, `session.key` | the login hash and the cookie signing key |
 | `history.jsonl` | one line per sort, used by History and Undo |
 | `artwork.json` | the posters and other images you picked by hand, per title |
+| `health.json` | the last library health check |
 | `auto.jsonl` | the last 300 automatic runs (watch folders and torrents), shown in History |
 | `cache.db` (+ `-wal`, `-shm`) | remembered scans: matches, your picks, site answers and video details. Safe to delete; settings `cache_days` (default 30, 0 = keep) sets when unused entries are forgotten |
 | `backup/` | `.nfo` files and pictures replaced when updating titles already in the library (for undo) |

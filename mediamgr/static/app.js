@@ -35,6 +35,7 @@ function showPage(name) {
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   if (name === "history") loadHistory();
   if (name === "settings") loadSettings();
+  if (name === "health") loadHealth();
 }
 $("#logout").addEventListener("click", async () => { await api("POST", "/api/auth/logout"); location.href = "/login"; });
 
@@ -981,6 +982,78 @@ async function loadHistory() {
     box.appendChild(r);
   }
 }
+
+/* ---------- library health ---------- */
+const health = { report: null, filter: "all", picked: new Set() };
+const FIX_LABEL = { rename: "Rename", remove: "Remove" };
+async function loadHealth() {
+  if (!health.report) health.report = await api("GET", "/api/health").catch(() => null);
+  drawHealth();
+}
+function drawHealth() {
+  const r = health.report;
+  const list = $("#health-list");
+  if (!r || !r.issues) {
+    $("#health-status").textContent = "Not checked yet.";
+    $("#health-filters").innerHTML = ""; list.innerHTML = ""; $("#health-bar").hidden = true;
+    return;
+  }
+  $("#health-status").textContent = `${r.videos} video${r.videos === 1 ? "" : "s"} in ${r.libraries.join(", ")}, checked ${ago(r.time)}.`;
+  const counts = {};
+  for (const i of r.issues) counts[i.label] = (counts[i.label] || 0) + 1;
+  $("#health-filters").innerHTML = r.issues.length ? ["all", ...Object.keys(counts)].map((k) => `<button class="filter ${k === health.filter ? "active" : ""}" data-k="${esc(k)}">${k === "all" ? "All" : esc(k)}<span class="c">${k === "all" ? r.issues.length : counts[k]}</span></button>`).join("") : "";
+  $$("#health-filters .filter").forEach((b) => b.addEventListener("click", () => { health.filter = b.dataset.k; drawHealth(); }));
+  const shown = r.issues.filter((i) => health.filter === "all" || i.label === health.filter);
+  list.innerHTML = r.issues.length ? "" : `<div class="empty-state"><h2>All good</h2><p>No problems found.</p></div>`;
+  for (const i of shown) {
+    const row = document.createElement("div");
+    row.className = "hrow health-row";
+    const fixable = i.fix === "rename" || i.fix === "remove";
+    const files = i.paths ? i.paths.map((p) => `<div class="mono small muted">${esc(libRel(p))}</div>`).join("") : "";
+    row.innerHTML = `${fixable ? `<input type="checkbox" ${health.picked.has(i.id) ? "checked" : ""} aria-label="Pick for repair">` : "<span></span>"}
+      <div><div class="t"><span class="chip">${esc(i.label)}</span> ${esc(i.title || i.name)}</div>
+        <div class="mono small muted" title="${esc(i.path)}">${esc(libRel(i.path))}</div>${files}
+        <div class="small">${esc(i.detail || "")}</div></div>
+      <div>${fixable ? `<span class="small muted">${FIX_LABEL[i.fix]}</span>` : i.fix === "open" ? `<button class="btn">Open</button>` : ""}</div>`;
+    $("input", row)?.addEventListener("change", (e) => { e.target.checked ? health.picked.add(i.id) : health.picked.delete(i.id); healthBar(); });
+    $("button", row)?.addEventListener("click", async () => {
+      const dir = /\.[a-z0-9]{2,4}$/i.test(i.path) ? dirUp(i.path, 1) : i.path;
+      showPage("sort"); await revealFolder(dir);
+    });
+    list.appendChild(row);
+  }
+  healthBar();
+}
+function healthBar() {
+  const fixable = (health.report?.issues || []).filter((i) => i.fix === "rename" || i.fix === "remove");
+  for (const id of [...health.picked]) if (!fixable.some((i) => i.id === id)) health.picked.delete(id);
+  $("#health-bar").hidden = !fixable.length;
+  $("#health-sel").textContent = `${health.picked.size} of ${fixable.length} repairable picked`;
+  $("#health-repair").disabled = !health.picked.size;
+}
+$("#health-check").addEventListener("click", async () => {
+  const b = $("#health-check"); b.disabled = true; b.innerHTML = `<span class="spinner"></span> Checking`;
+  try { health.report = await api("POST", "/api/health/check", { naming: $("#health-naming").checked }); health.picked.clear(); drawHealth(); }
+  catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = "Check libraries";
+});
+$("#health-all").addEventListener("click", () => {
+  (health.report?.issues || []).filter((i) => (i.fix === "rename" || i.fix === "remove") && (health.filter === "all" || i.label === health.filter)).forEach((i) => health.picked.add(i.id));
+  drawHealth();
+});
+$("#health-repair").addEventListener("click", async () => {
+  const picked = health.report.issues.filter((i) => health.picked.has(i.id));
+  const ren = picked.filter((i) => i.fix === "rename").length, rem = picked.filter((i) => i.fix === "remove").length;
+  if (!confirm([ren && `Rename ${ren} video${ren > 1 ? "s" : ""} (with ${ren > 1 ? "their" : "its"} .nfo, pictures and subtitles) to your naming.`, rem && `Remove ${rem} leftover${rem > 1 ? "s" : ""} (kept in the config folder, so History can undo it).`].filter(Boolean).join("\n") + "\n\nGo ahead?")) return;
+  const b = $("#health-repair"); b.disabled = true; b.innerHTML = `<span class="spinner"></span> Repairing`;
+  try {
+    const out = await api("POST", "/api/health/repair", { ids: [...health.picked] });
+    health.report = out.report; health.picked.clear(); drawHealth();
+    toast(`${out.done.length} repaired` + (out.problems.length ? `. ${out.problems.join(" ")}` : ""));
+    treeCache.clear(); folderResults.clear();
+  } catch (e) { toast(e.message); }
+  b.textContent = "Repair selected"; healthBar();
+});
 
 /* ---------- settings ---------- */
 const KEY_FIELDS = { tmdb: "tmdb_api_key", tvdb: "tvdb_api_key", trakt: "trakt_client_id", omdb: "omdb_api_key" };

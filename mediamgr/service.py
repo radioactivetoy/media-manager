@@ -20,6 +20,8 @@ class Service:
         self.organizer = Organizer(self.settings, self.providers)
         from .auto import AutoSorter
         self.auto = AutoSorter(self)
+        from .health import Health
+        self.health = Health(self)
 
     def reload(self):
         self.providers.reset()

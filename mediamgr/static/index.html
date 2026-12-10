@@ -16,6 +16,7 @@
   <nav class="tabs" aria-label="Sections">
     <button class="nav active" data-page="sort">Sort</button>
     <button class="nav" data-page="history">History</button>
+    <button class="nav" data-page="health">Health</button>
     <button class="nav" data-page="settings">Settings</button>
   </nav>
   <div class="topright">
@@ -92,6 +93,23 @@
         <details class="small"><summary>Recent runs</summary><div id="auto-log"></div></details>
       </div>
       <div class="list" id="history"></div>
+    </section>
+
+    <section class="page" id="page-health">
+      <h1>Library health</h1>
+      <p class="muted">Looks through your Movies and TV shows folders for problems. It only runs when you press Check, and nothing changes until you press Repair; repairs go to History, so Undo puts things back.</p>
+      <div class="row" style="align-items:center">
+        <button class="btn primary" type="button" id="health-check">Check libraries</button>
+        <label class="check small"><input type="checkbox" id="health-naming" checked> Check names against your naming</label>
+        <span class="small muted" id="health-status"></span>
+      </div>
+      <div class="filters" id="health-filters"></div>
+      <div class="list" id="health-list"></div>
+      <div class="health-bar" id="health-bar" hidden>
+        <span class="small" id="health-sel"></span>
+        <button class="btn ghost" type="button" id="health-all">Select all repairable</button>
+        <button class="btn primary" type="button" id="health-repair">Repair selected</button>
+      </div>
     </section>
 
     <section class="page" id="page-settings">

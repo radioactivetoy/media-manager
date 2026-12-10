@@ -163,6 +163,22 @@ episode data.
 
 Scene release notes (`.nfo` files that aren't XML) are ignored.
 
+## Library health
+
+The **Health** page checks your Movies and TV shows folders when you press **Check libraries** (never on its own):
+
+| Finds | What you can do |
+|---|---|
+| Not named like your naming | **Rename**: the video moves to its right name with its `.nfo`, pictures and subtitles |
+| Leftover files (pictures, `.nfo`, subtitles whose video is gone) and empty folders | **Remove** |
+| No `.nfo` file, no poster | **Open** it in Sort, then Change and sort it again |
+| Same title twice | **Open** it and delete the copy you don't want |
+| Missing episodes (gaps in a season) | shown for your information |
+
+Tick what to repair (or **Select all repairable**) and press **Repair selected**. Repairs go to History, and
+removed files are kept in `/config/backup`, so **Undo** puts them back. Untick *Check names against your
+naming* for a quicker check. A video renamed by hand in a folder with one `.nfo` is still matched to it.
+
 ## History and undo
 
 **History** lists every sort with its files. **Undo** puts the files back where they came from and removes the
