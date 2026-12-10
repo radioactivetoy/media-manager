@@ -208,6 +208,15 @@ removed files are kept in `/config/backup`, so **Undo** puts them back. Untick *
 naming* for a quicker check. *Compare with the sites* needs the shows' and movies' `.nfo` files to have an id for a
 site you have set up (this app writes them), and is slower. A video renamed by hand in a folder with one `.nfo` is still matched to it.
 
+## Jobs
+
+Sorts and extractions run in the background, one after another, so a long copy across disks never ties up the
+page. The **Jobs** tab shows each one with a progress bar, how many files were sorted, skipped or failed, and the
+result of every file under **Show files**. **Cancel** stops after the file in hand. A badge on the tab counts the
+jobs still running. The last 50 finished jobs are kept; **Clear finished** forgets them (History keeps the real
+record). A job that was running when the app stopped shows as *interrupted*: what it sorted is in History, the
+rest is still in its folder.
+
 ## History and undo
 
 **History** lists every sort with its files. **Undo** puts the files back where they came from and removes the
@@ -218,4 +227,7 @@ metadata and artwork it created (and folders left empty).
 Folders, default action, the site for movies and for TV, the site keys, your languages in order of
 preference (when a site has no plot, episode title or picture in the first one, the next is used), `.nfo` and artwork on/off,
 naming templates, the smallest video size to consider, and how long scans are remembered. **Check keys** tests every key you entered and says
-in plain words which ones work. The password can be changed at the bottom. See [Configuration](configuration.md).
+in plain words which ones work, saving any changes first. The **Save settings** bar stays at the bottom of the
+window and says when something is not saved yet; leaving the page with unsaved changes asks first. A blank number
+field keeps its saved value. The password can be changed at the bottom, and **Appearance** picks a dark or light
+theme (or follows the system) for this browser. See [Configuration](configuration.md).

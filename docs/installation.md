@@ -78,5 +78,9 @@ set MM_CONFIG_DIR=D:\mediamgr-config
 mediamgr serve --host 127.0.0.1 --port 8080
 ```
 
+To extract RAR and 7z releases from the page (the **Extract** button), install [7-Zip](https://www.7-zip.org/)
+on Windows (it is found in Program Files automatically), or `unrar` / `7zip` on Linux and macOS. ZIP files work
+without either. The Docker image already includes `unrar` and 7-Zip.
+
 To try it with fake files first, double-click `run-demo.bat` (Windows). It builds a throwaway `test-media`
 folder and opens the app on it; see [Development](development.md).

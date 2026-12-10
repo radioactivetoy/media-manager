@@ -33,6 +33,16 @@ incoming folder for moves. On TrueNAS add the `apps` user (568) to the datasets'
 
 Hardlinks only work inside one filesystem. Put downloads and libraries on the same dataset or share.
 
+## Extract is greyed out, or says no program was found
+
+The app unpacks RAR and 7z with `unrar` or 7-Zip. The Docker image has both. Running from source on a PC,
+install 7-Zip (Windows) or `unrar` (Linux/macOS) and restart the app. ZIP files never need either.
+
+## A sort shows "interrupted" in Jobs
+
+The app was stopped while that job ran. Everything it finished is in History (and can be undone); the rest of
+the files are still in their folder, so scan it and sort them again.
+
 ## Forgot the password
 
 `docker exec -it mediamgr mediamgr set-password <user>`

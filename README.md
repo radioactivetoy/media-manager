@@ -41,11 +41,13 @@ This is the layout Plex, Jellyfin, Emby and Kodi all read. The naming templates 
 
 1. **Scan**: every video in the chosen folder, and in all its subfolders unless you switch off *Include subfolders*, is read from its file name (with [guessit](https://github.com/guessit-io/guessit)),
    using the release folder name when the file name is poor (`sparks-madmax720.mkv`). Samples, `incomplete/`
-   folders, `.part`/`.!qB` files and junk are ignored; RAR releases are flagged for extracting.
+   folders, `.part`/`.!qB` files and junk are ignored. Packed releases (RAR, ZIP, 7z) are listed greyed out with an
+   **Extract** button that unpacks them next to the archive.
 2. **Match**: the title is searched on the metadata site and the best hit gets a confidence score. Matches of
    80% or more are pre-selected; the rest wait for you to confirm or pick another title. Picking a different title for one
    episode moves the rest of that show with it.
-3. **Sort**: the plan is shown first (where each file goes). Nothing is overwritten: if the library already has
+3. **Sort**: the plan is shown first (where each file goes). Then the sort runs in the background on the server;
+   follow it, or cancel it, in the **Jobs** tab. Nothing is overwritten: if the library already has
    the file, or another copy of the same movie or episode, that item is skipped with a warning.
 
 ## Metadata sites
@@ -155,5 +157,6 @@ MM_PROVIDER=fake MM_FAKE_CATALOG=test-media/catalog.json mediamgr serve --port 8
 - Anime with absolute episode numbers is treated as season 1 (matches AniList); for TMDB/TheTVDB seasons, set the
   season and episode by hand with Edit on that file.
 - Daily shows (named by air date) are looked up by date on TVmaze only.
-- No automatic watching of the incoming folder yet; use the CLI from your torrent client or a cron job.
+- Torrent-client tagging (qBittorrent/Transmission) is only tested against simulated clients so far.
+- Extracting RAR needs `unrar` or 7-Zip: the Docker image has both; on a PC install 7-Zip (ZIP works without it).
 - Leftover junk (`.nfo`, `.txt`, `.exe`, tracker images) stays in the download folder; nothing is deleted there.
