@@ -75,6 +75,10 @@ class Providers:
                 pass
         return self.get("tvmaze").image(url)  # any keyless HTTP site will do for a plain download
 
+    def forget_art(self, kind: str, site: str, id: str):
+        """Ask every artwork site again next time (Search again in Details)."""
+        self._art_cache.pop((kind, site, id), None)
+
     def reset(self):
         self._cache.clear()
         self._art_cache.clear()

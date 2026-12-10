@@ -16,7 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .matcher import make_job
-from .organizer import PlanError
+from .organizer import PlanError, write_atomic
 from .providers import ProviderError
 from .scanner import SUB_EXTS, VIDEO_EXTS
 
@@ -286,6 +286,10 @@ class Health:
 
     # ----------------------------------------------------------------- repair
     def repair(self, ids: list[str], paths: list[str] | None = None) -> dict:
+        with self.svc.lock:
+            return self._repair(ids, paths)
+
+    def _repair(self, ids: list[str], paths: list[str] | None) -> dict:
         report = self.check(paths=paths)
         chosen = [i for i in report["issues"] if i["id"] in set(ids) and i["fix"] in ("rename", "remove")]
         done, problems = [], []
@@ -304,21 +308,27 @@ class Health:
             except (IndexError, StopIteration, KeyError, PermissionError, FileNotFoundError) as e:
                 problems.append(f"{i['name']}: {e}")
         for i in [x for x in chosen if x["fix"] == "remove"]:
+            n = 0
             for f in map(Path, i.get("files", [])):
                 if not f.is_file():
                     continue
                 b = backup_dir / f"{len(entry_ops)}-{f.name}"
-                b.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(f), b)
+                try:
+                    b.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(f), b)
+                except OSError as e:  # keep going: what was already moved must still reach History for undo
+                    problems.append(f"{f.name}: {e.strerror or e}")
+                    continue
                 entry_ops.append({"kind": "backup", "action": "replaced", "dst": str(f), "backup": str(b)})
                 removed.append(str(f))
+                n += 1
             d = Path(i["path"])
             try:
                 if i["type"] == "empty_folder" or (d.is_dir() and not any(d.iterdir())):
                     self.svc.organizer._prune(d)
             except OSError:
                 pass
-            done.append({"id": i["id"], "what": f"removed {len(i.get('files', []))} file(s) in {i['name']}"})
+            done.append({"id": i["id"], "what": f"removed {n} file(s) in {i['name']}"})
         if entry_ops:
             self.svc.organizer._journal({"id": uuid.uuid4().hex[:12], "time": time.time(), "mode": "repair",
                                          "title": f"Library health: removed {len(removed)} leftover file(s)",
@@ -328,7 +338,7 @@ class Health:
     def save_last(self, report: dict):
         p = Path(self.s.config_dir) / "health.json"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(report), encoding="utf-8")
+        write_atomic(p, json.dumps(report))
 
     def last(self) -> dict | None:
         p = Path(self.s.config_dir) / "health.json"

@@ -1,6 +1,7 @@
 """Glue shared by the web API and the command line."""
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from .cache import Cache
@@ -15,6 +16,9 @@ from .scanner import scan
 class Service:
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or load_settings()
+        # One sort, undo or repair at a time: the page, the automatic worker and the CLI share the library and
+        # the history file, and two of them moving the same file at once would lose track of it.
+        self.lock = threading.RLock()
         self.cache = Cache(self.settings.config_dir)
         from .ignore import Ignored
         self.ignored = Ignored(self.settings.config_dir)
@@ -111,9 +115,10 @@ class Service:
         out = []
         for job in jobs:
             try:
-                self.check_path(job["path"])
-                plan = self.organizer.plan(job)
-                res = self.organizer.execute(plan, mode)
+                with self.lock:
+                    self.check_path(job["path"])  # inside the lock: another sort may just have moved it
+                    plan = self.organizer.plan(job)
+                    res = self.organizer.execute(plan, mode)
                 if res.get("status") == "done":
                     self.cache.drop_file(job["path"])  # sorted: the cached match is done with
                 out.append(res)
@@ -121,6 +126,9 @@ class Service:
                 out.append({"status": "error", "source": job.get("path"), "warnings": [str(e)]})
         return out
 
+    def undo(self, entry_id: str) -> dict:
+        with self.lock:
+            return self.organizer.undo(entry_id)
 
     def remember(self, states: list[dict]) -> int:
         """Keep what the user decided in the page (a picked match, numbering, ticks) for the next visit."""

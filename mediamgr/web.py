@@ -36,9 +36,43 @@ class PasswordReq(BaseModel):
     new: str
 
 
+def image_type(data: bytes) -> str:
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/jpeg"
+
+
 POSTER_HOSTS = {"image.tmdb.org", "static.tvmaze.com", "artworks.thetvdb.com", "m.media-amazon.com", "s4.anilist.co",
                 "img.anili.st", "assets.fanart.tv"}
-_poster_cache: dict[str, bytes] = {}
+class _ImageCache:
+    """Recently shown pictures, kept in memory up to a size limit (originals of fanart can be several MB each,
+    so counting pictures alone could fill a small NAS's memory)."""
+
+    def __init__(self, max_bytes: int = 96 * 1024 * 1024):
+        import threading
+        from collections import OrderedDict
+        self.max, self.size, self.items, self.lock = max_bytes, 0, OrderedDict(), threading.Lock()
+
+    def get(self, url: str) -> bytes | None:
+        with self.lock:
+            data = self.items.get(url)
+            if data is not None:
+                self.items.move_to_end(url)
+            return data
+
+    def put(self, url: str, data: bytes):
+        with self.lock:
+            if url in self.items or len(data) > self.max // 4:
+                return
+            self.items[url] = data
+            self.size += len(data)
+            while self.size > self.max:
+                self.size -= len(self.items.popitem(last=False)[1])
+
+
+_poster_cache = _ImageCache()
 
 
 def placeholder_svg(title: str, seed: str = "") -> bytes:
@@ -169,8 +203,7 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
                 data = svc.providers.get("local").image(f"local://{path}")
             except ProviderError:
                 raise HTTPException(400, "not a picture")
-            kind = "image/png" if data.startswith(b"\x89PNG") else "image/webp" if data[8:12] == b"WEBP" else "image/jpeg"
-            return Response(data, media_type=kind, headers={"Cache-Control": "no-cache"})
+            return Response(data, media_type=image_type(data), headers={"Cache-Control": "no-cache"})
         host = urlparse(url).hostname or ""
         if host not in POSTER_HOSTS:
             raise HTTPException(400, "not a poster address")
@@ -181,11 +214,8 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
             except ProviderError:
                 # Unreachable image: a placeholder beats a broken picture (not cached, so it retries later).
                 return Response(placeholder_svg(title), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
-            if len(_poster_cache) > 500:
-                _poster_cache.clear()
-            _poster_cache[url] = data
-        kind = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
-        return Response(data, media_type=kind, headers={"Cache-Control": "max-age=604800"})
+            _poster_cache.put(url, data)
+        return Response(data, media_type=image_type(data), headers={"Cache-Control": "max-age=604800"})
 
     @app.exception_handler(PermissionError)
     async def _perm(_, e):
@@ -335,8 +365,7 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
 
     @app.post("/api/check-keys")
     def check_keys():
-        names = [n for n in ("tmdb", "tvdb", "tvmaze", "trakt", "omdb", "anilist") if svc.providers.configured(n)
-                 and (n not in ("tvmaze", "anilist") or True)]
+        names = [n for n in ("tmdb", "tvdb", "tvmaze", "trakt", "omdb", "anilist") if svc.providers.configured(n)]
         out = {n: svc.providers.check(n) for n in names}
         out["fanart"] = svc.providers.check("fanart")
         return out
@@ -376,7 +405,7 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
     def api_artwork(kind: str, provider: str, id: str, refresh: bool = False):
         """Every image found for one title on every artwork site, so the user can pick another poster, fanart, logo..."""
         if refresh:
-            svc.providers._art_cache.pop((kind, provider, id), None)
+            svc.providers.forget_art(kind, provider, id)
         return svc.providers.art_options(kind, provider, id)
 
     @app.put("/api/artwork")
@@ -432,7 +461,7 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
 
     @app.post("/api/undo/{entry_id}")
     def api_undo(entry_id: str):
-        return svc.organizer.undo(entry_id)
+        return svc.undo(entry_id)
 
     @app.get("/")
     def index():

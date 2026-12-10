@@ -144,7 +144,7 @@ def scan(root: str | Path, min_mb: int = 0, recursive: bool = True, ignore=None)
         paths = sorted(p for p in root.iterdir())
         for d in [p for p in paths if p.is_dir() and (p.name.lower() in EXTRA_DIRS or p.name.lower() in SAMPLE_DIRS)]:
             paths += sorted(d.iterdir())
-    mains: list[Path] = []
+    mains: list[tuple[Path, int]] = []
     extras: list[tuple[Path, str]] = []
     archive_dirs: dict[Path, list[str]] = {}
     for p in paths:
@@ -159,14 +159,18 @@ def scan(root: str | Path, min_mb: int = 0, recursive: bool = True, ignore=None)
         if et:
             extras.append((p, et))
             continue
-        if min_mb and p.stat().st_size < min_mb * 1024 * 1024:
+        try:
+            size = p.stat().st_size
+        except OSError:
+            continue  # renamed or removed while we looked (a torrent client finishing a file)
+        if min_mb and size < min_mb * 1024 * 1024:
             continue
-        mains.append(p)
+        mains.append((p, size))
 
     items: list[MediaItem] = []
-    for p in mains:
+    for p, size in mains:
         items.append(MediaItem(
-            path=str(p), name=p.name, size=p.stat().st_size, guess=guess_from_path(p, base),
+            path=str(p), name=p.name, size=size, guess=guess_from_path(p, base),
             subtitles=[str(s) for s in find_subtitles(p)],
             folder=str(p.parent) if p.parent != base else None,
         ))
@@ -207,6 +211,9 @@ def browse(path: str | Path, ignore=None) -> dict:
                 has_dirs = False
             dirs.append({"name": p.name, "path": str(p), "videos": count, "has_dirs": has_dirs})
         elif p.is_file() and is_video(p) and not is_sample(p):
-            videos.append({"name": p.name, "path": str(p), "size": p.stat().st_size})
+            try:
+                videos.append({"name": p.name, "path": str(p), "size": p.stat().st_size})
+            except OSError:
+                pass
     return {"path": str(path), "name": path.name, "parent": str(path.parent) if path.parent != path else None,
             "dirs": dirs, "videos": videos}

@@ -120,7 +120,7 @@ def cmd_auto(args):
 
 
 def cmd_undo(args):
-    r = Service().organizer.undo(args.id)
+    r = Service().undo(args.id)
     print(f"undone: {r['title']}")
     for p in r["problems"]:
         print(f"  ! {p}")

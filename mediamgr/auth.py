@@ -105,11 +105,11 @@ class Auth:
         b64, sig = token.rsplit(".", 1)
         try:
             payload = base64.urlsafe_b64decode(b64.encode())
-        except ValueError:
+            if not hmac.compare_digest(hmac.new(self._secret(), payload, hashlib.sha256).hexdigest(), sig):
+                return None
+            user, _, exp = payload.decode().rpartition("|")
+        except (ValueError, TypeError):  # a damaged or hand-made cookie (also non-ASCII) is just "signed out"
             return None
-        if not hmac.compare_digest(hmac.new(self._secret(), payload, hashlib.sha256).hexdigest(), sig):
-            return None
-        user, _, exp = payload.decode().rpartition("|")
         acc = self.account()
         if not exp.isdigit() or int(exp) < time.time() or not acc or user != acc["user"]:
             return None

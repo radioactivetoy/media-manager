@@ -112,6 +112,14 @@ class Settings:
             pass
 
     def update(self, changes: dict) -> None:
+        """Check every change first and apply them only if all are valid, so a rejected form leaves the running
+        settings exactly as they were (they would otherwise differ from settings.json until the next restart)."""
+        import copy
+        trial = copy.deepcopy(self)
+        trial._apply(changes)
+        self.__dict__.update(trial.__dict__)
+
+    def _apply(self, changes: dict) -> None:
         for key, value in changes.items():
             if key not in self.__dataclass_fields__ or key == "config_dir":
                 continue
@@ -202,6 +210,8 @@ def load_settings() -> Settings:
     s.tv_dir = env.get("MM_TV_DIR", s.tv_dir)
     s.config_dir = env.get("MM_CONFIG_DIR", s.config_dir)
     s.mode = env.get("MM_MODE", s.mode)
+    if s.mode not in VALID_MODES:
+        s.mode = "move"  # a typo in MM_MODE must not break every sort
     s.provider = env.get("MM_PROVIDER", s.provider)
     s.movie_provider = env.get("MM_MOVIE_PROVIDER", s.movie_provider)
     s.tv_provider = env.get("MM_TV_PROVIDER", s.tv_provider)

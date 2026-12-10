@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from .matcher import make_job
+from .organizer import write_atomic
 from .torrents import TorrentError, client_for
 
 SETTLE_SECONDS = 120  # a file still being written (or copied) is left for the next run
@@ -161,7 +162,7 @@ class AutoSorter:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         lines = self.log_path.read_text(encoding="utf-8").splitlines() if self.log_path.exists() else []
         lines = (lines + [json.dumps(entry)])[-LOG_KEEP:]
-        self.log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        write_atomic(self.log_path, "\n".join(lines) + "\n")
 
     def log(self, limit: int = 50) -> list[dict]:
         if not self.log_path.exists():

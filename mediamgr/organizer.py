@@ -29,6 +29,17 @@ LANGS = {
 TWO_LETTER = set(v for v in LANGS.values() if len(v) == 2) | {"en", "es", "fr", "de", "it", "pt", "nl", "ja"}
 
 
+_NO_LINK = {errno.EXDEV, errno.EPERM, errno.EMLINK, getattr(errno, "ENOTSUP", errno.EPERM),
+            getattr(errno, "EOPNOTSUPP", errno.EPERM)}
+
+
+def write_atomic(path: Path, text: str):
+    """Write a whole file so a crash or a full disk never leaves it half written."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 class PlanError(Exception):
     pass
 
@@ -321,7 +332,7 @@ class Organizer:
                 os.link(src, dst)
                 return "linked"
             except OSError as e:
-                if e.errno not in (errno.EXDEV, errno.EPERM, errno.ENOTSUP if hasattr(errno, "ENOTSUP") else errno.EPERM):
+                if e.errno not in _NO_LINK:  # another disk, or a file system without hard links: copy instead
                     raise
         shutil.copy2(src, dst)
         return "copied"
@@ -505,7 +516,7 @@ class Organizer:
             if e["id"] == entry_id:
                 e["undone"] = True
             out.append(json.dumps(e))
-        self.journal_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+        write_atomic(self.journal_path, "\n".join(out) + "\n")
 
     def _prune(self, folder: Path):
         """Remove now-empty folders up to (not including) the library roots."""
