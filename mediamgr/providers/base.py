@@ -112,3 +112,12 @@ class Provider:
 
     def image(self, url: str) -> bytes:
         raise NotImplementedError
+
+    def art_options(self, kind: str, id: str) -> dict[str, list[dict]]:
+        """Every image the site has for a title, by type (poster, fanart, banner, clearlogo, ...).
+        Each item: {url, thumb, lang, likes}. Sites without an image list return {}."""
+        return {}
+
+
+def art_item(url, thumb=None, lang="", likes=0) -> dict:
+    return {"url": url, "thumb": thumb or url, "lang": lang or "", "likes": likes or 0}

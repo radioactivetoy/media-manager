@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
+from pathlib import Path
 
 from ..config import Settings
 from .anilist import AniListProvider
@@ -99,7 +101,101 @@ class Providers:
             self._fanart = FanartTV(self.settings.fanart_api_key, self.settings.language)
         return self._fanart if self.settings.fanart_api_key else None
 
+    # ---------------------------------------------------------- artwork choices
+    @property
+    def _choices_file(self) -> Path:
+        return Path(self.settings.config_dir) / "artwork.json"
+
+    def art_choices(self, kind: str, site: str, id: str) -> dict[str, str]:
+        try:
+            return json.loads(self._choices_file.read_text()).get(f"{site}:{kind}:{id}", {})
+        except (OSError, ValueError):
+            return {}
+
+    def set_art_choice(self, kind: str, site: str, id: str, art_type: str, url: str | None) -> dict[str, str]:
+        """Remember which image to use for one title (url None goes back to the automatic pick)."""
+        if url is not None:
+            allowed = {o["url"] for o in self.art_options(kind, site, id)["options"].get(art_type, [])}
+            if url not in allowed:
+                raise ProviderError("That image is not one of the options for this title.")
+        try:
+            data = json.loads(self._choices_file.read_text())
+        except (OSError, ValueError):
+            data = {}
+        key = f"{site}:{kind}:{id}"
+        entry = data.setdefault(key, {})
+        if url is None:
+            entry.pop(art_type, None)
+        else:
+            entry[art_type] = url
+        if not entry:
+            data.pop(key)
+        self._choices_file.parent.mkdir(parents=True, exist_ok=True)
+        self._choices_file.write_text(json.dumps(data, indent=1))
+        return entry
+
+    @staticmethod
+    def _apply(meta, choices: dict[str, str]):
+        if not choices:
+            return meta
+        meta.extra_art = dict(meta.extra_art)
+        if hasattr(meta, "season_posters"):
+            meta.season_posters = dict(meta.season_posters)
+        for t, url in choices.items():
+            if t == "poster":
+                meta.poster_url = url
+            elif t == "fanart":
+                meta.fanart_url = url
+            elif t.startswith("season") and t[6:].isdigit() and hasattr(meta, "season_posters"):
+                meta.season_posters[int(t[6:])] = url
+            else:
+                meta.extra_art[t] = url
+        return meta
+
+    @staticmethod
+    def _current(meta) -> dict[str, str]:
+        cur = {"poster": meta.poster_url, "fanart": meta.fanart_url, **meta.extra_art}
+        for n, u in (getattr(meta, "season_posters", None) or {}).items():
+            cur[f"season{n}"] = u
+        return {k: v for k, v in cur.items() if v}
+
+    def art_options(self, kind: str, site: str, id: str) -> dict:
+        """All images found for a title on its site and on Fanart.tv, by type, with the automatic pick first."""
+        base = self._movie_base(site, id) if kind == "movie" else self._show_base(site, id)
+        opts: dict[str, list[dict]] = {}
+        seen: set[str] = set()
+
+        def add(t, item, source):
+            if item.get("url") and item["url"] not in seen:
+                seen.add(item["url"])
+                opts.setdefault(t, []).append({**item, "source": source})
+
+        for t, url in self._current(base).items():
+            add(t, {"url": url, "thumb": url, "lang": "", "likes": 0, "auto": True}, SITES[site][0])
+        errors = []
+        try:
+            for t, items in self.get(site).art_options(kind, id).items():
+                for it in items:
+                    add(t, it, SITES[site][0])
+        except ProviderError as e:
+            errors.append(str(e))
+        if self.fanart and site != "fake":
+            try:
+                for t, items in self.fanart.all_art(kind, base.tmdb_id, base.imdb_id, getattr(base, "tvdb_id", "")).items():
+                    for it in items:
+                        add(t, it, "Fanart.tv")
+            except ProviderError as e:
+                errors.append(str(e))
+        return {"options": opts, "chosen": self.art_choices(kind, site, id), "errors": errors}
+
+    # ---------------------------------------------------------- metadata with artwork
     def movie(self, site: str, id: str) -> MovieMeta:
+        return self._apply(self._movie_base(site, id), self.art_choices("movie", site, id))
+
+    def show(self, site: str, id: str) -> ShowMeta:
+        return self._apply(self._show_base(site, id), self.art_choices("tv", site, id))
+
+    def _movie_base(self, site: str, id: str) -> MovieMeta:
         m = copy.copy(self.get(site).movie(id))
         if self.fanart and site != "fake":
             try:
@@ -157,7 +253,7 @@ class Providers:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "message": f"{type(e).__name__}: {e}"}
 
-    def show(self, site: str, id: str) -> ShowMeta:
+    def _show_base(self, site: str, id: str) -> ShowMeta:
         sh = copy.copy(self.get(site).show(id))
         if self.fanart and site != "fake":
             try:

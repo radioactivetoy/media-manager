@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from functools import lru_cache
 
-from .base import EpisodeMeta, Match, MovieMeta, Provider, ProviderError, ShowMeta, year_of
+from .base import art_item, EpisodeMeta, Match, MovieMeta, Provider, ProviderError, ShowMeta, year_of
 from .http import HttpMixin
 
 API = "https://api4.thetvdb.com/v4"
@@ -123,6 +123,18 @@ class TVDBProvider(HttpMixin, Provider):
         e = eps[0]
         return EpisodeMeta(season=e.get("seasonNumber") or 0, episode=e.get("number") or 0, title=e.get("name") or "",
                            overview=e.get("overview") or "", aired=e.get("aired") or date, still_url=e.get("image"))
+
+    def art_options(self, kind, id):
+        path = f"/movies/{id}/extended" if kind == "movie" else f"/series/{id}/extended"
+        d = self._get(path, allow_404=True, short="false") or {}
+        types = {MOVIE_POSTER: "poster", MOVIE_BACKGROUND: "fanart"} if kind == "movie" else \
+            {SERIES_POSTER: "poster", SERIES_BACKGROUND: "fanart", 1: "banner"}
+        out: dict[str, list[dict]] = {}
+        for a in sorted(d.get("artworks") or [], key=lambda a: -(a.get("score") or 0)):
+            t = types.get(a.get("type"))
+            if t and a.get("image"):
+                out.setdefault(t, []).append(art_item(a["image"], a.get("thumbnail"), a.get("language") or "", a.get("score")))
+        return out
 
     def _movie(self, id):
         d = self._get(f"/movies/{id}/extended", meta="translations", short="false")

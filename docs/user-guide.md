@@ -48,6 +48,16 @@ The bar above the results has:
 for that file, all artwork found (with a note when artwork is missing and why), the exact files that will be
 written, and the `.nfo` text.
 
+### Choosing artwork
+
+By default the app takes the site's main poster and background, and fills the other types (clear logo, clear
+art, banner, landscape, missing season posters) from Fanart.tv, preferring your language and then the most liked
+image. Under **Artwork** in Details, a picture marked *N options* has alternatives: click it to see every image
+found on the title's site and on Fanart.tv (with language and likes), and click one to use it. Your pick is
+remembered for that title, so later episodes of the same show use it too, and the list and plan update straight
+away. *Back to automatic* undoes the pick. Images already written to the library are not replaced; undo and sort
+again to change them.
+
 ## Sort
 
 Tick what you want (per title or per file) and press **Sort selected**. For each video the app writes:

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from .base import EpisodeMeta, Match, Provider, ShowMeta, strip_html, year_of
+from .base import art_item, EpisodeMeta, Match, Provider, ShowMeta, strip_html, year_of
 from .http import HttpMixin
 
 API = "https://api.tvmaze.com"
@@ -48,6 +48,18 @@ class TVmazeProvider(HttpMixin, Provider):
             poster_url=(s.get("image") or {}).get("original"), fanart_url=fanart,
             season_posters={x["number"]: x["image"]["original"] for x in emb.get("seasons", []) if x.get("image")},
         )
+
+    def art_options(self, kind, id):
+        if kind != "tv":
+            return {}
+        out: dict[str, list[dict]] = {}
+        for img in self._get_json(f"{API}/shows/{id}/images") or []:
+            t = {"poster": "poster", "background": "fanart", "banner": "banner"}.get(img.get("type"))
+            res = img.get("resolutions") or {}
+            url = (res.get("original") or {}).get("url")
+            if t and url:
+                out.setdefault(t, []).append(art_item(url, (res.get("medium") or {}).get("url"), likes=1 if img.get("main") else 0))
+        return out
 
     def _episode(self, show_id, season, episode):
         e = self._get_json(f"{API}/shows/{show_id}/episodebynumber", params={"season": season, "number": episode}, allow_404=True)

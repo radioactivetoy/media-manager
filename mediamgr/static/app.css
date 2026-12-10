@@ -265,3 +265,25 @@ main{flex:1;min-height:0;display:flex}
 @media (max-width:1180px){.lrow{grid-template-columns:22px 22px 34px minmax(0,1fr) 120px minmax(0,1fr) auto}.lc-site{display:none}}
 @media (max-width:860px){.lrow{grid-template-columns:22px 22px 34px minmax(0,1fr) auto}.lc-dest,.lrow>span:nth-child(6),.lhead>span:nth-child(6){display:none}.lact .info{display:none}.lkids{padding-left:12px}.views{order:3}.vbtn{padding:5px 8px}}
 @media (max-width:600px){.vbtn{font-size:0;gap:0}.vbtn svg{width:18px;height:18px}.view-posters{grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:14px 10px}}
+
+/* artwork picker (Details drawer) */
+.arts figure{position:relative;border-radius:8px;padding:4px;border:2px solid transparent}
+.arts figure.pickable{cursor:pointer}
+.arts figure.pickable:hover,.arts figure.open{border-color:var(--accent)}
+.arts figure.chosen img{outline:2px solid var(--good);outline-offset:1px}
+.arts figcaption{display:flex;flex-direction:column;line-height:1.3;margin-top:3px}
+.arts figcaption .n{font-size:11px;color:var(--accent)}
+.arts .noart{width:90px;height:60px;display:grid;place-items:center;background:var(--surface2);border-radius:6px}
+#art-picker:empty{display:none}
+#art-picker{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface)}
+.pick-head{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.pick-head .reset,.pick-head .done{margin-left:auto}
+.pick-head .reset+.done{margin-left:0}
+.pick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-height:420px;overflow-y:auto}
+.pick-grid.tall{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}
+.pick{display:flex;flex-direction:column;gap:4px;border:2px solid transparent;border-radius:8px;background:none;padding:3px;cursor:pointer;text-align:left}
+.pick img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:5px;background:var(--surface2);display:block}
+.pick-grid.tall .pick img{aspect-ratio:2/3}
+.pick span{font-size:11px;color:var(--muted);line-height:1.25}
+.pick:hover{border-color:var(--line)}
+.pick.on{border-color:var(--accent)}

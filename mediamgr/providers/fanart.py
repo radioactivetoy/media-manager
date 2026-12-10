@@ -15,6 +15,16 @@ def _best(items, lang="en"):
     return items[0]["url"] if items else None
 
 
+MOVIE_TYPES = {"poster": ["movieposter"], "fanart": ["moviebackground"], "clearlogo": ["hdmovielogo", "movielogo"],
+               "clearart": ["hdmovieclearart", "movieart"], "banner": ["moviebanner"], "landscape": ["moviethumb"]}
+SHOW_TYPES = {"poster": ["tvposter"], "fanart": ["showbackground"], "clearlogo": ["hdtvlogo", "clearlogo"],
+              "clearart": ["hdclearart", "clearart"], "banner": ["tvbanner"], "landscape": ["tvthumb"]}
+
+
+def _preview(url: str) -> str:
+    return url.replace("assets.fanart.tv/fanart/", "assets.fanart.tv/preview/")
+
+
 class FanartTV(HttpMixin):
     name = "fanart"
 
@@ -42,6 +52,30 @@ class FanartTV(HttpMixin):
             "clearart": _best(d.get("hdmovieclearart") or d.get("movieart"), self.lang),
             "banner": _best(d.get("moviebanner"), self.lang), "landscape": _best(d.get("moviethumb"), self.lang),
         }.items() if v}
+
+    def all_art(self, kind: str, tmdb_id: str = "", imdb_id: str = "", tvdb_id: str = "") -> dict[str, list[dict]]:
+        """Every Fanart.tv image for a title, best first (your language, then most liked)."""
+        key = (tmdb_id or imdb_id) if kind == "movie" else tvdb_id
+        if not key:
+            return {}
+        d = self._get(f"/movies/{key}" if kind == "movie" else f"/tv/{key}")
+        out: dict[str, list[dict]] = {}
+        for t, names in (MOVIE_TYPES if kind == "movie" else SHOW_TYPES).items():
+            rows = [i for n in names for i in d.get(n) or [] if i.get("url")]
+            rows.sort(key=lambda i: (i.get("lang") not in (self.lang, "00", ""), -int(i.get("likes") or 0)))
+            if rows:
+                out[t] = [{"url": i["url"], "thumb": _preview(i["url"]), "lang": i.get("lang") or "",
+                           "likes": int(i.get("likes") or 0)} for i in rows]
+        if kind == "tv":
+            for sp in sorted(d.get("seasonposter") or [], key=lambda i: (i.get("lang") not in (self.lang, "00", ""), -int(i.get("likes") or 0))):
+                try:
+                    n = int(sp.get("season"))
+                except (TypeError, ValueError):
+                    continue
+                if sp.get("url"):
+                    out.setdefault(f"season{n}", []).append({"url": sp["url"], "thumb": _preview(sp["url"]),
+                                                             "lang": sp.get("lang") or "", "likes": int(sp.get("likes") or 0)})
+        return out
 
     def show_art(self, tvdb_id: str) -> dict:
         if not tvdb_id:

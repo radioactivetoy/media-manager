@@ -108,6 +108,11 @@ class FakeProvider(Provider):
                            overview=f"Episode {episode} of season {season}.", aired=f"{x['year'] + season - 1}-02-{episode:02d}",
                            still_url=f"fake://{show_id}/s{season}e{episode}")
 
+    def art_options(self, kind, id):
+        out = {t: [{"url": f"fake://{id}/{t}?v={v}", "thumb": f"fake://{id}/{t}?v={v}", "lang": "en", "likes": 3 - v}
+                   for v in (1, 2, 3)] for t in ("poster", "fanart")}
+        return out
+
     def image(self, url):
         h = zlib.crc32(url.encode())
         return solid_png((h & 255, (h >> 8) & 255, (h >> 16) & 255))

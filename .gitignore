@@ -11,6 +11,7 @@ settings.json
 auth.json
 session.key
 history.jsonl
+artwork.json
 *.gitbundle
 
 # keys and secrets

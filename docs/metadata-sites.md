@@ -44,6 +44,11 @@ Fanart.tv looks movies up by TMDB or IMDb ID, and shows by TheTVDB ID. So:
 
 **Details** on a title says why artwork is missing when it is.
 
+## Picking other images
+
+TMDB, TheTVDB and TVmaze list every poster and background they have for a title, and Fanart.tv adds its own.
+Details lets you choose any of them per title; see [Choosing artwork](user-guide.md#choosing-artwork).
+
 ## Why not AniDB
 
 AniDB's API needs a registered client and bans clients that query too fast, which a bulk sorter easily does.

@@ -533,7 +533,9 @@ async function openDetails(it) {
   body.innerHTML = `<div class="dlg"><div><span class="spinner"></span> Loading what was found</div></div>`;
   $("#details").showModal();
   try {
-    const d = await api("POST", "/api/details", jobFor(it));
+    const job = jobFor(it);
+    const [d, artOpts] = await Promise.all([api("POST", "/api/details", job),
+      api("GET", `/api/artwork?kind=${encodeURIComponent(job.kind)}&provider=${encodeURIComponent(job.provider)}&id=${encodeURIComponent(job.id)}`).catch(() => ({ options: {}, chosen: {} }))]);
     const m = d.meta;
     const img = (url) => url ? `/api/poster?provider=${encodeURIComponent(d.site)}&url=${encodeURIComponent(url)}&title=${encodeURIComponent(m.title)}` : "";
     const facts = [
@@ -543,7 +545,8 @@ async function openDetails(it) {
       ["Status", m.status], ["Original title", m.original_title && m.original_title !== m.title ? m.original_title : ""],
       ["IMDb", m.imdb_id], ["TMDB", m.tmdb_id], ["TheTVDB", m.tvdb_id], ["TVmaze", m.tvmaze_id],
     ].filter(([, v]) => v);
-    const art = [["Poster", m.poster_url], ["Fanart", m.fanart_url], ...Object.entries(m.extra_art || {}), ...Object.entries(m.season_posters || {}).map(([n, u]) => [`Season ${n}`, u])].filter(([, u]) => u);
+    const art = [["poster", m.poster_url], ["fanart", m.fanart_url], ...Object.entries(m.extra_art || {}), ...Object.entries(m.season_posters || {}).map(([n, u]) => [`season${n}`, u])].filter(([, u]) => u);
+    for (const t of Object.keys(artOpts.options || {})) if (!art.some(([k]) => k === t)) art.push([t, null]);
     const eps = (d.episodes || []).map((e) => `<div class="ep"><b>S${pad(e.season)}E${pad(e.episode)} ${esc(e.title || "No title on this site")}</b>${e.aired ? ` <span class="muted small">aired ${esc(e.aired)}</span>` : ""}${e.overview ? `<div class="muted small">${esc(e.overview)}</div>` : ""}</div>`).join("");
     const ops = d.plan ? d.plan.ops.map((o) => `<li><span class="k">${esc(o.kind)}</span><span class="mono">${esc(libRel(o.dst))}${o.exists ? " (already there, kept)" : ""}</span></li>`).join("") : "";
     const posterSrc = img(m.poster_url) || `/api/poster?provider=fake&title=${encodeURIComponent(m.title)}`;
@@ -556,7 +559,10 @@ async function openDetails(it) {
         <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
         ${eps ? `<div><h4>This file</h4><div class="eps">${eps}</div></div>` : ""}
         ${d.art_note ? `<div class="note">${esc(d.art_note)}</div>` : ""}
-        ${art.length ? `<div><h4>Artwork found</h4><div class="arts">${art.map(([k, u]) => `<figure><img alt="" loading="lazy" src="${esc(img(u))}">${esc(k)}</figure>`).join("")}</div></div>` : ""}
+        ${art.length ? `<div><h4>Artwork <span class="muted">· click a picture to choose another</span></h4><div class="arts">${art.map(([k, u]) => {
+          const n = (artOpts.options?.[k] || []).length;
+          return `<figure data-type="${esc(k)}" class="${n > 1 ? "pickable" : ""}${artOpts.chosen?.[k] ? " chosen" : ""}">${u ? `<img alt="" loading="lazy" src="${esc(img(u))}">` : `<div class="noart">none</div>`}<figcaption>${esc(artLabel(k))}${n > 1 ? `<span class="n">${n} options</span>` : ""}${artOpts.chosen?.[k] ? `<span class="n">your pick</span>` : ""}</figcaption></figure>`;
+        }).join("")}</div><div id="art-picker"></div></div>` : ""}
         ${ops ? `<div><h4>Files it will write</h4><ul class="oplist">${ops}</ul></div>` : `<div class="muted">${esc(d.plan_error || "")}</div>`}
         ${(d.nfo || []).map((n) => `<details><summary>${esc(baseName(n.path))}</summary><pre>${esc(n.text)}</pre></details>`).join("")}
       </div>`;
@@ -564,6 +570,54 @@ async function openDetails(it) {
     body.innerHTML = `<div class="dlg"><button class="btn close" style="justify-self:end">Close</button><div>${esc(e.message)}</div></div>`;
   }
   $(".close", body)?.addEventListener("click", () => $("#details").close());
+  wireArtPicker(it, body);
+}
+
+function artLabel(t) {
+  const m = /^season(\d+)$/.exec(t);
+  if (m) return +m[1] === 0 ? "Specials poster" : `Season ${m[1]} poster`;
+  return { poster: "Poster", fanart: "Fanart", clearlogo: "Clear logo", clearart: "Clear art", banner: "Banner", landscape: "Landscape" }[t] || t;
+}
+
+function wireArtPicker(it, body) {
+  if (!it.match) return;
+  const job = jobFor(it);
+  const q = `kind=${encodeURIComponent(job.kind)}&provider=${encodeURIComponent(job.provider)}&id=${encodeURIComponent(job.id)}`;
+  const img = (url) => `/api/poster?provider=${encodeURIComponent(job.provider)}&url=${encodeURIComponent(url)}&title=${encodeURIComponent(it.match.title)}`;
+  $$(".arts figure.pickable", body).forEach((fig) => fig.addEventListener("click", async () => {
+    const type = fig.dataset.type, box = $("#art-picker", body);
+    $$(".arts figure", body).forEach((f) => f.classList.toggle("open", f === fig));
+    box.innerHTML = `<div class="muted small"><span class="spinner"></span> Loading choices</div>`;
+    const res = await api("GET", "/api/artwork?" + q);
+    const list = res.options[type] || [];
+    const current = res.chosen[type] || list[0]?.url;
+    box.innerHTML = `<div class="pick-head"><b>${esc(artLabel(type))}</b> <span class="muted small">${list.length} found</span>
+        ${res.chosen[type] ? `<button class="btn ghost reset">Back to automatic</button>` : ""}<button class="btn ghost done">Close</button></div>
+      <div class="pick-grid ${type === "poster" || type.startsWith("season") ? "tall" : ""}">${list.map((o, i) => `
+        <button class="pick ${o.url === current ? "on" : ""}" data-i="${i}" title="${esc(o.source)}${o.lang ? " · " + esc(o.lang) : ""}">
+          <img alt="" loading="lazy" src="${esc(img(o.thumb || o.url))}">
+          <span>${esc(o.source)}${o.lang ? " · " + esc(o.lang) : ""}${o.likes ? ` · ♥ ${o.likes}` : ""}${o.auto ? " · automatic pick" : ""}</span>
+        </button>`).join("")}</div>`;
+    const save = async (url) => {
+      try {
+        await api("PUT", "/api/artwork", { ...job, type, url });
+        toast(url ? `${artLabel(type)} changed` : `${artLabel(type)} back to automatic`);
+        const same = state.items.filter((x) => x.match && x.match.provider === job.provider && String(x.match.id) === String(job.id));
+        if (type === "poster") {
+          const pick = url ? (list.find((o) => o.url === url)?.thumb || url) : (list.find((o) => o.auto)?.url || null);
+          if (pick) same.forEach((x) => { x.match = { ...x.match, poster_url: pick }; });
+        }
+        same.forEach((x) => (x.plan = null));
+        render();
+        openDetails(it);
+        preview(same.filter((x) => x.result?.status !== "done"));
+      } catch (e) { toast(e.message); }
+    };
+    $$(".pick", box).forEach((b) => b.addEventListener("click", () => save(list[+b.dataset.i].url)));
+    $(".reset", box)?.addEventListener("click", () => save(null));
+    $(".done", box).addEventListener("click", () => { box.innerHTML = ""; fig.classList.remove("open"); });
+    box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }));
 }
 $("#details").addEventListener("click", (e) => { if (e.target.id === "details") $("#details").close(); });
 

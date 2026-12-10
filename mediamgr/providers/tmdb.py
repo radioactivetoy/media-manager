@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from .base import EpisodeMeta, Match, MovieMeta, Provider, ProviderError, ShowMeta, year_of
+from .base import art_item, EpisodeMeta, Match, MovieMeta, Provider, ProviderError, ShowMeta, year_of
 from .http import HttpMixin
 
 API = "https://api.themoviedb.org/3"
@@ -28,8 +28,9 @@ class TMDBProvider(HttpMixin, Provider):
         self.episode = lru_cache(maxsize=2048)(self._episode)
 
     def _get(self, path: str, allow_404=False, **params):
+        if "language" not in params:
+            params["language"] = self.language
         params = {k: v for k, v in params.items() if v is not None}
-        params.setdefault("language", self.language)
         headers = {}
         if self.api_key.startswith("eyJ"):  # v4 read access token
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -81,6 +82,21 @@ class TMDBProvider(HttpMixin, Provider):
             poster_url=_img(d.get("poster_path")), fanart_url=_img(d.get("backdrop_path")),
             season_posters={s["season_number"]: _img(s["poster_path"]) for s in d.get("seasons", []) if s.get("poster_path")},
         )
+
+    def art_options(self, kind, id):
+        lang = self.language[:2]
+        d = self._get(f"/{'movie' if kind == 'movie' else 'tv'}/{id}/images", allow_404=True,
+                      language=None, include_image_language=f"{lang},en,null") or {}
+        def items(key, thumb, textless_first=False):
+            def rank(i):  # posters and logos: your language, then textless; backgrounds: textless first
+                code = i.get("iso_639_1")
+                order = (None, lang) if textless_first else (lang, None)
+                return (order.index(code) if code in order else 2, -(i.get("vote_average") or 0))
+            rows = sorted(d.get(key) or [], key=rank)
+            return [art_item(_img(i["file_path"]), _img(i["file_path"], thumb), i.get("iso_639_1") or "",
+                             i.get("vote_count") or 0) for i in rows[:30] if i.get("file_path")]
+        return {k: v for k, v in {"poster": items("posters", "w342"), "fanart": items("backdrops", "w300", True),
+                                  "clearlogo": items("logos", "w300")}.items() if v}
 
     def _episode(self, show_id, season, episode):
         d = self._get(f"/tv/{show_id}/season/{season}/episode/{episode}", allow_404=True)

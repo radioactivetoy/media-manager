@@ -40,11 +40,11 @@ POSTER_HOSTS = {"image.tmdb.org", "static.tvmaze.com", "artworks.thetvdb.com", "
 _poster_cache: dict[str, bytes] = {}
 
 
-def placeholder_svg(title: str) -> bytes:
+def placeholder_svg(title: str, seed: str = "") -> bytes:
     """A typographic poster for titles without artwork (and for the offline demo catalog)."""
     import html
     import zlib
-    hue = zlib.crc32(title.encode()) % 360
+    hue = zlib.crc32((title + seed).encode()) % 360
     words, lines, cur = (title or "?").split(), [], ""
     for w in words:
         if len(cur) + len(w) > 11 and cur:
@@ -157,7 +157,8 @@ def create_app(service: Service | None = None) -> FastAPI:
     def poster(provider: str, url: str = "", title: str = ""):
         """Posters go through the app: no browser calls to third-party sites, and cached in memory."""
         if provider == "fake" or not url:
-            return Response(placeholder_svg(title), media_type="image/svg+xml",
+            variant = url.split("?v=", 1)[1] if "?v=" in url else ""
+            return Response(placeholder_svg(title, "" if variant in ("", "1") else variant), media_type="image/svg+xml",
                             headers={"Cache-Control": "max-age=86400"})
         host = urlparse(url).hostname or ""
         if host not in POSTER_HOSTS:
@@ -286,6 +287,19 @@ def create_app(service: Service | None = None) -> FastAPI:
         except (PlanError, ProviderError) as e:
             out["plan_error"] = str(e)
         return out
+
+    @app.get("/api/artwork")
+    def api_artwork(kind: str, provider: str, id: str):
+        """Every image found for one title, so the user can pick another poster, fanart, logo..."""
+        return svc.providers.art_options(kind, provider, id)
+
+    @app.put("/api/artwork")
+    def api_set_artwork(req: dict):
+        try:
+            chosen = svc.providers.set_art_choice(req["kind"], req["provider"], str(req["id"]), req["type"], req.get("url"))
+        except KeyError as e:
+            raise HTTPException(400, f"missing {e}")
+        return {"chosen": chosen}
 
     @app.post("/api/plan")
     def api_plan(req: JobsReq):
