@@ -1455,6 +1455,12 @@ themeSel.addEventListener("change", () => {
   if (themeSel.value) { localStorage.setItem("mm.theme", themeSel.value); document.documentElement.dataset.theme = themeSel.value; }
   else { localStorage.removeItem("mm.theme"); delete document.documentElement.dataset.theme; }
 });
+const sizeSel = $("#ui-size");
+sizeSel.value = localStorage.getItem("mm.size") || "";
+sizeSel.addEventListener("change", () => {
+  if (sizeSel.value) { localStorage.setItem("mm.size", sizeSel.value); document.documentElement.dataset.size = sizeSel.value; }
+  else { localStorage.removeItem("mm.size"); delete document.documentElement.dataset.size; }
+});
 document.addEventListener("keydown", (e) => {
   // "/" jumps to Filter titles on the Sort page, as in most web apps; Esc there clears it.
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) || document.querySelector("dialog[open]");

@@ -230,4 +230,5 @@ naming templates, the smallest video size to consider, and how long scans are re
 in plain words which ones work, saving any changes first. The **Save settings** bar stays at the bottom of the
 window and says when something is not saved yet; leaving the page with unsaved changes asks first. A blank number
 field keeps its saved value. The password can be changed at the bottom, and **Appearance** picks a dark or light
-theme (or follows the system) for this browser. See [Configuration](configuration.md).
+theme (or follows the system) and the **Size** of text, pictures and buttons for this browser. Automatic size
+makes everything a bit larger on big screens (from about 1800 pixels wide). See [Configuration](configuration.md).

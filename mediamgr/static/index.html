@@ -6,7 +6,7 @@
 <title>Media Manager</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
-<script>try { const t = localStorage.getItem("mm.theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<script>try { const d = document.documentElement, t = localStorage.getItem("mm.theme"), z = localStorage.getItem("mm.size"); if (t) d.dataset.theme = t; if (z) d.dataset.size = z; } catch (e) {}</script>
 </head>
 <body>
 <header class="topbar">
@@ -232,6 +232,7 @@
         <div class="panel">
           <h2>Appearance</h2>
           <label class="field" style="max-width:260px">Theme <small>kept in this browser</small><select id="theme"><option value="">Same as the system</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
+          <label class="field" style="max-width:260px">Size <small>text, pictures and buttons, in this browser</small><select id="ui-size"><option value="">Automatic (larger on big screens)</option><option value="100">100%</option><option value="115">115%</option><option value="130">130%</option><option value="150">150%</option></select></label>
         </div>
       </form>
     </section>
