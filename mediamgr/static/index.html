@@ -135,6 +135,13 @@
             Both, read from the video: {quality} (e.g. 2160p HEVC HDR10) {resolution} {vcodec} {hdr} {acodec} {channels}.<br>
             {first} is the first letter without The/A/An. {plex_id} gives {tmdb-603}, {jellyfin_id} gives [tmdbid-603] (TheTVDB for shows).
             A "/" makes a folder; the extension is added for you; empty fields and their brackets disappear.</p></details>
+          <h3 class="sub">Remembered scans</h3>
+          <p class="muted small" style="margin:0">Matches, your picks and changes, and video details are kept in the app's config folder (cache.db), never in the media folders. A video is forgotten once it is sorted or its file is gone.</p>
+          <div class="row" style="align-items:flex-end">
+            <label class="field" style="max-width:220px">Forget if unused for (days)<input name="cache_days" id="f-cache-days" type="number" min="0" title="0 keeps them until sorted or forgotten by hand"></label>
+            <button type="button" class="btn ghost" id="clear-cache">Forget all now</button>
+          </div>
+          <p class="muted small" id="cache-stats" style="margin:0"></p>
         </div>
         <div class="row"><button class="btn primary" type="submit">Save settings</button><button class="btn" type="button" id="check-keys" title="Save first, then check">Check keys</button><span id="settings-msg" class="muted"></span></div>
         <div class="keycheck" id="check-result"></div>

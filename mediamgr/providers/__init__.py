@@ -37,8 +37,9 @@ class Providers:
     """Picks which site answers movie and TV lookups, routes detail calls back to the site a match came from,
     and adds Fanart.tv artwork when a key is set."""
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, cache=None):
         self.settings = settings
+        self.cache = cache  # optional: keeps site search answers between visits
         self._cache: dict[str, Provider] = {}
         self._fanart: FanartTV | None = None
         self._art_cache: dict[tuple, dict] = {}
@@ -109,8 +110,18 @@ class Providers:
         return self.get(site or self.choice(kind))
 
     def search(self, kind: str, query: str, year: int | None = None, site: str | None = None) -> list[Match]:
-        p = self.for_kind(kind, site)
-        return p.search_movie(query, year) if kind == "movie" else p.search_tv(query, year)
+        site = site or self.choice(kind)
+        key = f"{site}|{kind}|{query.strip().lower()}|{year or ''}|{self.settings.language}"
+        if self.cache and site not in ("fake", "local"):
+            from ..cache import SEARCH_TTL
+            hit = self.cache.get("search", key, ttl=SEARCH_TTL)
+            if hit is not None:
+                return [Match(**m) for m in hit]
+        p = self.get(site)
+        res = p.search_movie(query, year) if kind == "movie" else p.search_tv(query, year)
+        if self.cache and site not in ("fake", "local"):
+            self.cache.put("search", key, [m.to_dict() for m in res])
+        return res
 
     # ---------------------------------------------------------- details + artwork
     @property

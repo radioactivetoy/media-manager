@@ -23,6 +23,7 @@ class ScanReq(BaseModel):
     path: str
     auto: bool = True
     recursive: bool = True
+    refresh: bool = False  # look up again online (your own picks are kept)
 
 
 class LoginReq(BaseModel):
@@ -229,6 +230,7 @@ def create_app(service: Service | None = None) -> FastAPI:
             return {"path": None, "parent": None, "dirs": roots, "videos": []}
         p = svc.check_path(path)
         out = browse(p)
+        out["scanned"] = svc.cache.scanned(str(p))
         # Breadcrumb from the configured root down to here, with friendly names for the roots.
         srcs = svc.settings.source_dirs
         labels = ["Incoming" if len(srcs) == 1 else f"Incoming: {Path(d).name}" for d in srcs] + ["Movies library", "TV library"]
@@ -249,7 +251,20 @@ def create_app(service: Service | None = None) -> FastAPI:
 
     @app.post("/api/scan")
     def api_scan(req: ScanReq):
-        return svc.scan_and_match(req.path, req.auto, req.recursive)
+        return svc.scan_and_match(req.path, req.auto, req.recursive, req.refresh)
+
+    @app.post("/api/state")
+    def api_state(req: dict):
+        """Remember picks, numbering and ticks made in the page (kept in /config, never in the media folders)."""
+        return {"saved": svc.remember(req.get("items") or [])}
+
+    @app.get("/api/cache")
+    def api_cache_stats():
+        return svc.cache.stats()
+
+    @app.delete("/api/cache")
+    def api_cache_clear():
+        return {"cleared": svc.cache.clear()}
 
     @app.post("/api/search")
     def api_search(req: SearchReq):
@@ -334,11 +349,10 @@ def create_app(service: Service | None = None) -> FastAPI:
     @app.post("/api/mediainfo")
     def api_mediainfo(req: dict):
         """Resolution, codecs, HDR and audio/subtitle tracks of each video, read from the file itself."""
-        from .mediainfo import probe
         out = {}
         for path in (req.get("paths") or [])[:100]:
             try:
-                out[path] = probe(svc.check_path(path))
+                out[path] = svc.media(path)
             except (PermissionError, FileNotFoundError) as e:
                 out[path] = {"error": str(e)}
         return out

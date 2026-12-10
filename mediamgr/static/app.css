@@ -309,3 +309,6 @@ main{flex:1;min-height:0;display:flex}
 .langs li>*{vertical-align:middle}
 .langs li>span{display:inline-block;min-width:220px}
 .langs .btn.ghost{padding:2px 7px;font-size:13px}
+.note.info{border-left-color:var(--muted)}
+.note .btn.ghost{padding:0 4px;color:var(--accent);font-weight:600}
+.panel h3.sub { font-size: 13px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line, #2a2a2a); text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #999); }

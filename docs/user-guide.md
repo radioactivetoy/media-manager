@@ -18,6 +18,19 @@ at the top: extract them, then scan again.
 Each title is then searched on the metadata site and gets a match score. Titles at 80% or more are ticked for
 sorting; lower ones wait for you.
 
+### Remembered scans
+
+The app remembers every scan, so you can move between folders without losing anything. Going back to a folder
+shows its results straight away, with your ticks, **Change** picks and numbering edits as you left them. This is
+kept by the server in `/config/cache.db`, so it survives closing the browser and restarting the app. Nothing is
+written to the media folders until you sort.
+
+- A video is forgotten once it is sorted, or when its file is gone. A file that changed (new size or date) is
+  looked up again.
+- **Look up again** (shown above remembered results) asks the sites afresh but keeps what you chose yourself.
+- Anything unused for 30 days is forgotten. Change the number of days, or forget everything now, in Settings
+  under *Remembered scans* (0 days keeps it until sorted or forgotten by hand).
+
 ## Filters and views
 
 The bar above the results has:
@@ -111,5 +124,5 @@ metadata and artwork it created (and folders left empty).
 
 Folders, default action, the site for movies and for TV, the site keys, your languages in order of
 preference (when a site has no plot, episode title or picture in the first one, the next is used), `.nfo` and artwork on/off,
-naming templates and the smallest video size to consider. **Check keys** tests every key you entered and says
+naming templates, the smallest video size to consider, and how long scans are remembered. **Check keys** tests every key you entered and says
 in plain words which ones work. The password can be changed at the bottom. See [Configuration](configuration.md).

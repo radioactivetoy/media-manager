@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .cache import Cache
 from .config import Settings, load_settings
 from .matcher import AUTO_THRESHOLD, best_match, make_job
 from .organizer import Organizer, PlanError
@@ -14,7 +15,8 @@ from .scanner import scan
 class Service:
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or load_settings()
-        self.providers = Providers(self.settings)
+        self.cache = Cache(self.settings.config_dir)
+        self.providers = Providers(self.settings, self.cache)
         self.organizer = Organizer(self.settings, self.providers)
 
     def reload(self):
@@ -33,8 +35,11 @@ class Service:
             raise FileNotFoundError(path)
         return p
 
-    def scan_and_match(self, path: str, auto: bool = True, recursive: bool = True) -> dict:
+    def scan_and_match(self, path: str, auto: bool = True, recursive: bool = True, refresh: bool = False) -> dict:
+        """Find the videos and match them. What was matched or decided before comes from the cache (unless the file
+        changed); refresh=True looks up again online but keeps what you picked or edited yourself."""
         root = self.check_path(path)
+        self.cache.prune_daily(self.settings.cache_days)
         result = scan(root, self.settings.min_video_mb, recursive=recursive)
         cache: dict[tuple, tuple] = {}
         items = []
@@ -48,6 +53,12 @@ class Service:
             local = find_local(p, item.guess.kind, roots)
             d["local"] = local.to_dict() if local else None
             d["in_library"] = any(p.is_relative_to(lib) for lib in libraries)
+            cached = self.cache.get_file(item.path)
+            if cached and (cached.get("user") or not refresh) and "match" in cached:
+                d.update({k: cached[k] for k in ("match", "confidence", "candidates", "overrides", "selected", "user")
+                          if k in cached}, cached=True)
+                items.append(d)
+                continue
             if local and d["in_library"]:
                 # Already sorted: show the data that is there. Change can still look it up online and overwrite it.
                 d.update(match=local.to_dict(), confidence=1.0)
@@ -60,10 +71,14 @@ class Service:
                     m, conf, ranked = cache[key]
                     d.update(match=m.to_dict() if m else None, confidence=conf,
                              candidates=[x.to_dict() for x in ranked[:6]])
+                    self.cache.put_file(item.path, {"match": d["match"], "confidence": conf,
+                                                    "candidates": d["candidates"], "user": False}, merge=False)
                 except ProviderError as e:
                     d["error"] = str(e)
                     errors.add(str(e))
             items.append(d)
+        if auto:
+            self.cache.mark_scanned(str(root), recursive)
         return {"path": str(root), "items": items, "archives": result["archives"], "errors": sorted(errors),
                 "auto_threshold": AUTO_THRESHOLD}
 
@@ -83,10 +98,43 @@ class Service:
             try:
                 self.check_path(job["path"])
                 plan = self.organizer.plan(job)
-                out.append(self.organizer.execute(plan, mode))
+                res = self.organizer.execute(plan, mode)
+                if res.get("status") == "done":
+                    self.cache.drop_file(job["path"])  # sorted: the cached match is done with
+                out.append(res)
             except (PlanError, ProviderError, PermissionError, FileNotFoundError, KeyError) as e:
                 out.append({"status": "error", "source": job.get("path"), "warnings": [str(e)]})
         return out
+
+
+    def remember(self, states: list[dict]) -> int:
+        """Keep what the user decided in the page (a picked match, numbering, ticks) for the next visit."""
+        n = 0
+        for st in states:
+            path = st.get("path")
+            if not path:
+                continue
+            self.check_path(path)
+            data = {k: st[k] for k in ("match", "confidence", "overrides", "selected") if k in st}
+            if "match" in st:
+                data["user"] = True
+            self.cache.put_file(path, data)
+            n += 1
+        return n
+
+    def media(self, path: str) -> dict:
+        from .mediainfo import probe
+        p = self.check_path(path)
+        st = p.stat()
+        key = f"{p}|{st.st_size}|{st.st_mtime_ns}"
+        info = self.cache.get("mediainfo", key)
+        if info is not None:
+            self.cache.touch("mediainfo", key)
+        else:
+            info = probe(p)
+            if not str(info.get("error", "")).startswith("No video reader"):
+                self.cache.put("mediainfo", key, info)
+        return info
 
 
 __all__ = ["Service", "make_job"]

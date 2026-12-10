@@ -110,6 +110,7 @@ async function toggle(path, li) {
 
 async function selectFolder(path) {
   const changed = state.cwd !== path;
+  const prevCwd = state.cwd, prevState = { items: state.items, threshold: state.threshold, notes: $("#notes").innerHTML };
   state.cwd = path;
   $$(".trow").forEach((r) => r.classList.toggle("sel", r.dataset.path === path));
   const data = await listing(path);
@@ -130,7 +131,22 @@ async function selectFolder(path) {
   n.textContent = `${total} video${total === 1 ? "" : "s"} here and below`;
   crumbs.appendChild(n);
   $("#scan-btn").disabled = false;
-  if (changed || !state.items.length) {
+  // Keep what is on screen for a quick return, unless some of it was sorted (then the server rescans what is left).
+  if (changed && prevCwd && prevState.items.length && !prevState.items.some((it) => it.result?.status === "done")) folderResults.set(prevCwd, prevState);
+  else if (changed && prevCwd) folderResults.delete(prevCwd);
+  if (changed && folderResults.has(path)) {
+    // Back to a folder scanned in this visit: show it as it was left.
+    const kept = folderResults.get(path);
+    state.items = kept.items; state.threshold = kept.threshold;
+    $("#notes").innerHTML = kept.notes;
+    $("#lookup-again")?.addEventListener("click", () => scan(path, { refresh: true }));
+    showScanResults();
+  } else if (changed && data.scanned) {
+    // Scanned before (another visit): the server remembers the matches, so this is quick and needs no sites.
+    $("#recursive").checked = data.scanned.recursive;
+    state.items = [];
+    scan(path);
+  } else if (changed || !state.items.length) {
     // A new folder starts clean: the old results would only confuse.
     state.items = [];
     $("#results-area").hidden = $("#toolbar2").hidden = true;
@@ -164,23 +180,42 @@ $("#show-empty").addEventListener("change", refreshTree);
 $("#site-pill").addEventListener("click", () => showPage("settings"));
 
 /* ---------- scan ---------- */
-async function scan(path) {
+/* Results of folders already scanned stay in memory while the page is open, and in the server's cache
+   (/config/cache.db) across reloads and restarts. Nothing is written to the media folders until you sort. */
+const folderResults = new Map();
+function keepFolder() {
+  if (state.cwd && state.items.length) folderResults.set(state.cwd, { items: state.items, threshold: state.threshold, notes: $("#notes").innerHTML });
+}
+function showScanResults() {
+  $("#empty-state").hidden = state.items.length > 0;
+  $("#results-area").hidden = !state.items.length;
+  $("#toolbar2").hidden = !state.items.length;
+  render();
+}
+
+async function scan(path, { refresh = false } = {}) {
   const btn = $("#scan-btn");
-  btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Scanning`;
+  btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> ${refresh ? "Looking up" : "Scanning"}`;
   $("#notes").innerHTML = "";
   try {
-    const res = await api("POST", "/api/scan", { path, recursive: $("#recursive").checked });
+    const res = await api("POST", "/api/scan", { path, recursive: $("#recursive").checked, refresh });
+    if (state.cwd !== path) return;  // the user moved on; the server cache still has it
     state.threshold = res.auto_threshold;
-    state.items = res.items.map((it, i) => ({ ...it, idx: i, selected: !!it.match && it.confidence >= res.auto_threshold && !it.in_library, overrides: {}, plan: null, result: null }));
+    state.items = res.items.map((it, i) => ({ ...it, idx: i,
+      selected: it.selected ?? (!!it.match && it.confidence >= res.auto_threshold && !it.in_library),
+      overrides: it.overrides || {}, plan: null, result: null }));
+    lastSavedSel = selSignature();
     let notes = "";
     for (const e of res.errors) notes += `<div class="note bad">${esc(e)}</div>`;
     for (const a of res.archives) notes += `<div class="note"><b>${esc(baseName(a.folder))}</b> is compressed. Extract it first, then scan again.</div>`;
+    const cached = res.items.filter((x) => x.cached).length;
+    if (cached && !refresh) notes += `<div class="note info">${cached === res.items.length ? "All" : cached} of these ${cached === res.items.length ? "" : `${res.items.length} `}were matched before, so they come from the app's memory. <button class="btn ghost" id="lookup-again">Look up again</button> asks the sites afresh and keeps what you picked yourself.</div>`;
     $("#notes").innerHTML = notes;
-    $("#empty-state").hidden = state.items.length > 0;
+    $("#lookup-again")?.addEventListener("click", () => scan(path, { refresh: true }));
     if (!state.items.length) $("#empty-state").innerHTML = `<h2>No videos here</h2><p>${$("#recursive").checked ? "Nothing found in this folder or below it." : "Turn on Include subfolders to look deeper."}</p>`;
-    $("#results-area").hidden = !state.items.length;
-    $("#toolbar2").hidden = !state.items.length;
-    render();
+    showScanResults();
+    const tc = treeCache.get(path); if (tc) tc.scanned = { recursive: $("#recursive").checked };
+    keepFolder();
     await preview(state.items.filter((it) => it.match));
     loadMediaInfo(state.items);
   } catch (e) {
@@ -575,7 +610,21 @@ function fileRow(it, g) {
 $$(".filter").forEach((b) => b.addEventListener("click", () => { state.filter = b.dataset.f; $$(".filter").forEach((x) => x.classList.toggle("active", x === b)); render(); }));
 $("#search-filter").addEventListener("input", render);
 
+// Ticks are remembered too (debounced), so a folder comes back with the same selection.
+let lastSavedSel = "", selTimer;
+const selSignature = () => state.items.map((x) => (x.selected ? "1" : "0")).join("");
+function saveSelection() {
+  const sig = selSignature();
+  if (!state.items.length || sig === lastSavedSel) return;
+  clearTimeout(selTimer);
+  selTimer = setTimeout(() => {
+    lastSavedSel = sig;
+    api("POST", "/api/state", { items: state.items.filter((x) => x.result?.status !== "done").map((x) => ({ path: x.path, selected: x.selected })) }).catch(() => {});
+  }, 800);
+}
+
 function updateCount() {
+  saveSelection();
   const n = state.items.filter((it) => it.selected).length;
   $("#sel-count").textContent = n ? `${n} file${n > 1 ? "s" : ""} selected` : "Nothing selected";
   $("#sort-btn").disabled = n === 0;
@@ -680,6 +729,8 @@ async function choose(m) {
   }
   $("#match-dialog").close();
   render();
+  api("POST", "/api/state", { items: items.map((x) => ({ path: x.path, match: x.match, confidence: x.confidence, overrides: x.overrides, selected: x.selected })) }).catch(() => {});
+  lastSavedSel = selSignature();
   await preview(items);
 }
 
@@ -840,8 +891,9 @@ async function loadSettings() {
   $("#f-source").value = c.source_dirs.join(", ");
   $("#f-movies").value = c.movies_dir; $("#f-tv").value = c.tv_dir;
   langs = String(c.language || "en-US").split(",").map((x) => x.trim()).filter(Boolean); drawLangs(); $("#f-nfo").checked = c.write_nfo; $("#f-img").checked = c.download_images; $("#f-mi").checked = c.read_media_info !== false;
-  $("#f-mode").value = c.mode; $("#f-min").value = c.min_video_mb; $("#f-mt").value = c.movie_template; $("#f-et").value = c.episode_template;
+  $("#f-mode").value = c.mode; $("#f-min").value = c.min_video_mb; $("#f-cache-days").value = c.cache_days ?? 30; $("#f-mt").value = c.movie_template; $("#f-et").value = c.episode_template;
   loadPresets().then(() => fillPresetSelect(c.naming_preset || ""));
+  cacheStats();
   showHeader(c, sites);
 }
 $("#settings-form").addEventListener("submit", async (e) => {
@@ -857,6 +909,18 @@ $("#settings-form").addEventListener("submit", async (e) => {
   try { await api("PUT", "/api/config", body); $("#settings-msg").textContent = "Saved."; loadSettings(); state.cwd = null; refreshTree(); }
   catch (err) { $("#settings-msg").textContent = err.message; }
 });
+async function cacheStats() {
+  const s = await api("GET", "/api/cache").catch(() => null);
+  if (s) $("#cache-stats").textContent = `${s.files} file${s.files === 1 ? "" : "s"} and ${s.folders} folder${s.folders === 1 ? "" : "s"} remembered (${Math.max(1, Math.round(s.bytes / 1024))} KB). ${$("#f-cache-days").value === "0" ? "Kept until sorted or forgotten." : `Anything unused for ${$("#f-cache-days").value || 30} days is forgotten.`}`;
+}
+$("#clear-cache").addEventListener("click", async () => {
+  if (!confirm("Forget every remembered match, pick and video detail? Your media folders are not touched.")) return;
+  await api("DELETE", "/api/cache");
+  folderResults.clear(); treeCache.clear();
+  toast("Forgotten. Folders will be looked up again when you scan them.");
+  cacheStats();
+});
+
 $("#check-keys").addEventListener("click", async () => {
   const box = $("#check-result");
   box.innerHTML = `<span class="spinner"></span> Asking each site`;

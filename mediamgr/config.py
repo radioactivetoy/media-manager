@@ -42,6 +42,7 @@ class Settings:
     custom_presets: list[dict] = field(default_factory=list)  # [{id, name, movie, episode}] saved by the user
     movie_template: str = "{title} ({year})/{title} ({year})"
     episode_template: str = "{show} ({year})/Season {season:02d}/{show} - S{season:02d}E{episode} - {episode_title}"
+    cache_days: int = 30  # forget scans and lookups not used for this many days (0 = keep until sorted or cleared)
     min_video_mb: int = 0  # ignore videos smaller than this (0 = keep all; samples are skipped by name anyway)
 
     @property
@@ -92,6 +93,11 @@ class Settings:
                 value = clean
             if key == "language":
                 value = ",".join(x.strip() for x in str(value or "").split(",") if x.strip()) or "en-US"
+            if key == "cache_days":
+                try:
+                    value = max(0, int(value))
+                except (TypeError, ValueError):
+                    raise ValueError("Keep cache for must be a number of days (0 = until sorted or cleared).")
             if key == "source_dirs" and isinstance(value, str):
                 value = _split(value)
             setattr(self, key, value)
