@@ -33,6 +33,9 @@ class Guess:
     part: int | None = None  # CD1/CD2 style split movies
     edition: str | None = None
     absolute: bool = False  # anime-style "Show - 12" with no season
+    # Other [title, year] searches to try when the main one is not a sure match: the full "Artist - Concert"
+    # name, and the title the release or show folder carries.
+    queries: list = field(default_factory=list)
 
 @dataclass
 class MediaItem:
@@ -63,25 +66,90 @@ def extra_type(path: Path) -> str | None:
     return EXTRA_DIRS.get(path.parent.name.lower())
 
 
+# Folders inside a release or show folder that say nothing about the title.
+INNER_DIR_RE = re.compile(r"^((season|series|staffel|temporada|saison|stagione)[ ._-]*\d+|s\d{1,2}|(disc|disk|cd|dvd)[ ._-]*\d+"
+                          r"|specials|extras|featurettes|subs|subtitles|sample|samples|video_ts|bdmv|stream)$", re.I)
+GENERIC_NAMES = {"movie", "film", "video", "episode", "pelicula", "película", "capitulo", "capítulo", "main", "feature",
+                 "title", "untitled", "vts", "bdmv", "stream", "index"}
+
+
+def hint_folder(path: Path, root: Path | None) -> Path | None:
+    """The folder whose name can describe this video: its own folder, or the one above Season 1/CD1/Subs."""
+    if root is None:
+        return None
+    d = path.parent
+    while INNER_DIR_RE.match(d.name) and d != root and d.parent != root and d.parent.is_relative_to(root):
+        d = d.parent
+    return d if d != root and d.is_relative_to(root) else None
+
+
+def _same(a: str, b: str) -> bool:
+    w = lambda x: set(re.findall(r"[a-z0-9]+", x.lower()))  # noqa: E731
+    return bool(w(a)) and (w(a) <= w(b) or w(b) <= w(a))
+
+
+def _shares_word(a: str, b: str) -> bool:
+    w = lambda x: {x for x in re.findall(r"[a-z0-9]+", x.lower()) if len(x) > 2 and x not in {"the", "and"}}  # noqa: E731
+    return bool(w(a) & w(b))
+
+
+def _unique(queries: list, title: str, year) -> list:
+    out = []
+    for q in queries:
+        if q[0] and [q[0].lower(), q[1]] != [title.lower(), year] and q not in out:
+            out.append(q)
+    return out
+
+
 def guess_from_path(path: Path, root: Path | None = None) -> Guess:
-    """Guess from the filename, borrowing from the release folder when the filename alone is poor."""
+    """Guess from the filename, borrowing from the release or show folder when the filename alone is poor."""
     g = dict(guessit(path.name))
-    parent = path.parent
-    if parent.name.lower().startswith("season") and parent.parent != root:
-        parent = parent.parent  # "Show.Complete/Season 1/x.mkv": the show folder carries the hints
-    if root is not None and parent != root and parent.is_relative_to(root):
-        pg = dict(guessit(parent.name))
+    queries = []
+    folder = hint_folder(path, root)
+    if g.get("type") == "movie" and g.get("title") and g.get("alternative_title"):
+        alt = g["alternative_title"]
+        alt = " ".join(alt) if isinstance(alt, list) else str(alt)
+        # "David Gilmour - Live at Pompeii", "Mission Impossible - Fallout": the whole name is the title; the parts
+        # either side of the dash are tried too when that is not a sure match
+        queries += [[g["title"], g.get("year")], [alt, g.get("year")]]
+        g["title"] = f"{g['title']} - {alt}"
+    if folder is not None:
+        pg = dict(guessit(folder.name))
         t = str(g.get("title") or "")
-        weak_title = not t or len(t) < 3 or (not g.get("year") and bool(re.search(r"\d{3,}$|^\w+-\w+$", t)))
+        weak_title = (not t or len(t) < 3 or t.lower() in GENERIC_NAMES
+                      or (not g.get("year") and bool(re.search(r"\d{3,}$|^\w+-\w+$", t))))
         release_like = bool(pg.get("year") or pg.get("season") or pg.get("episode") or pg.get("release_group"))
-        if g.get("type") == "movie" and pg.get("type") == "movie" and pg.get("year") and (not g.get("year") or weak_title):
+        is_episode = g.get("type") == "episode" or "episode" in g
+        if g.get("type") == "movie" and pg.get("type") == "movie" and pg.get("year") and weak_title:
             # "sparks-madmax720.mkv" / "fico-godfather-cd1.avi" inside "Movie.Name.YEAR.../": trust the folder
             g["title"], g["year"] = pg["title"], pg["year"]
             g.setdefault("edition", pg.get("edition"))
-        elif weak_title and release_like and pg.get("title"):
+        elif pg.get("title") and ((weak_title and release_like) or (is_episode and not t)
+                                  or (t.lower() in GENERIC_NAMES)):
+            # "Show/Season 1/1x01.avi", "Movie (2010)/movie.mkv": the folder names it
             g["title"] = pg["title"]
-        if g.get("type") == "episode" and "season" not in g and "season" in pg:
+            if not g.get("year") and pg.get("year") and not is_episode:
+                g["year"] = pg["year"]
+        elif pg.get("title") and not _same(str(pg["title"]), t) and (release_like or _shares_word(str(pg["title"]), t)):
+            # A different name on the folder: try it too when the file's own name is not a sure match
+            queries.append([str(pg["title"]), pg.get("year") if not is_episode else None])
+            if pg.get("alternative_title") and not is_episode:
+                alt = pg["alternative_title"]
+                alt = " ".join(alt) if isinstance(alt, list) else str(alt)
+                queries.append([f"{pg['title']} - {alt}", pg.get("year")])
+        if (not g.get("year") and pg.get("year") and not is_episode and g.get("title")
+                and _shares_word(str(pg.get("title") or ""), str(g["title"]))):
+            g["year"] = pg["year"]  # the folder names the same title and also has the year
+        if pg.get("alternative_title") and _same(str(pg.get("title") or ""), str(g.get("title") or "")) and not is_episode:
+            alt = pg["alternative_title"]
+            alt = " ".join(alt) if isinstance(alt, list) else str(alt)
+            queries.append([f"{pg['title']} - {alt}", pg.get("year") or g.get("year")])
+        if is_episode and "season" not in g and "season" in pg:
             g["season"] = pg["season"]
+        if is_episode and "season" not in g:
+            m = re.match(r"^(season|series|staffel|temporada|saison|stagione)[ ._-]*(\d+)$|^s(\d{1,2})$", path.parent.name, re.I)
+            if m:
+                g["season"] = int(m.group(2) or m.group(3))
     kind = "episode" if g.get("type") == "episode" or "episode" in g or "date" in g else "movie"
     eps = g.get("episode")
     episodes = [eps] if isinstance(eps, int) else list(eps or [])
@@ -105,6 +173,7 @@ def guess_from_path(path: Path, root: Path | None = None) -> Guess:
         kind=kind, title=title, year=year, season=season, episodes=episodes,
         episode_title=g.get("episode_title"), air_date=str(g["date"]) if g.get("date") else None,
         part=part, edition=edition, absolute=absolute,
+        queries=_unique([[q[0], q[1] or year] for q in queries], title, year),
     )
 
 

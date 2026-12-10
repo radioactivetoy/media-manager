@@ -76,7 +76,7 @@ class Service:
                 d.update(match=local.to_dict(), confidence=1.0)
             elif auto:
                 g = item.guess
-                key = (g.kind, g.title.lower(), g.year)
+                key = (g.kind, g.title.lower(), g.year, tuple(tuple(q) for q in g.queries))
                 try:
                     if key not in cache:
                         cache[key] = best_match(item, self.providers)

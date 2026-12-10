@@ -9,6 +9,9 @@ from .providers import Match, Providers, ProviderError
 from .scanner import MediaItem
 
 
+AUTO_THRESHOLD = 0.8
+
+
 def norm(s: str) -> str:
     s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
     s = s.replace("&", " and ")
@@ -30,20 +33,37 @@ def score(guess_title: str, guess_year: int | None, m: Match, rank: int = 99) ->
     return round(max(0.0, min(t, 1.0)), 3)
 
 
-def best_match(item: MediaItem, providers: Providers) -> tuple[Match | None, float, list[Match]]:
-    g = item.guess
-    kind = "movie" if g.kind == "movie" else "tv"
-    results = providers.search(kind, g.title, g.year)
+def _search_one(providers: Providers, kind: str, title: str, year: int | None, no_year: bool):
+    results = providers.search(kind, title, year)
     if not results:
         return None, 0.0, []
-    scores = {id(m): score(g.title, g.year, m, i) for i, m in enumerate(results)}
+    scores = {id(m): score(title, year, m, i) for i, m in enumerate(results)}
     ranked = sorted(results, key=lambda m: -scores[id(m)])
     top = ranked[0]
     conf = scores[id(top)]
     # Two equally good hits (e.g. a remake) with no year to separate them: lower confidence so the user decides.
-    if len(ranked) > 1 and not g.year and norm(ranked[1].title) == norm(top.title):
+    if len(ranked) > 1 and no_year and norm(ranked[1].title) == norm(top.title):
         conf = min(conf, 0.6)
     return top, conf, ranked
+
+
+def best_match(item: MediaItem, providers: Providers) -> tuple[Match | None, float, list[Match]]:
+    """Search the name the file gives; when that is not a sure match, also the other names it may go by (the full
+    "Artist - Concert" name, the release or show folder's title) and keep the surest result."""
+    g = item.guess
+    kind = "movie" if g.kind == "movie" else "tv"
+    best = _search_one(providers, kind, g.title, g.year, not g.year)
+    for title, year in (getattr(g, "queries", None) or [])[:3]:
+        if best[1] >= AUTO_THRESHOLD:
+            break
+        try:
+            other = _search_one(providers, kind, title, year or g.year, not (year or g.year))
+        except ProviderError:
+            continue
+        if other[1] > best[1]:
+            seen = {(m.provider, m.id) for m in other[2]}
+            best = (other[0], other[1], other[2] + [m for m in best[2] if (m.provider, m.id) not in seen])
+    return best
 
 
 def make_job(item: MediaItem | dict, match: Match | dict, overrides: dict | None = None) -> dict:
@@ -60,6 +80,5 @@ def make_job(item: MediaItem | dict, match: Match | dict, overrides: dict | None
     return job
 
 
-AUTO_THRESHOLD = 0.8
 
 __all__ = ["best_match", "make_job", "score", "AUTO_THRESHOLD", "ProviderError"]

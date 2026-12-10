@@ -18,6 +18,17 @@ at the top: extract them, then scan again.
 Each title is then searched on the metadata site and gets a match score. Titles at 80% or more are ticked for
 sorting; lower ones wait for you.
 
+Folder names count too:
+
+- A file with no usable name (`1x01.avi`, `03.mkv`, `movie.mkv`, `sparks-madmax720.mkv`) takes the title, year
+  and season from its folders: `Breaking Bad/Season 2/03.mkv` is Breaking Bad S02E03.
+- A good file name keeps its title and borrows only the year from a folder of the same name.
+- A name with a dash (`David Gilmour - Live at Pompeii`) is searched whole first.
+- When the first search is under 80%, the app also searches the parts either side of the dash and the release
+  folder's own title, and keeps the surest result. Folders of your own (`Kids`, `complete`) are not used as names.
+
+Titles already scanned keep their match: press the ↻ icon on a folder or title to look them up again.
+
 ### Remembered scans
 
 The app remembers every scan, so you can move between folders without losing anything. Going back to a folder
