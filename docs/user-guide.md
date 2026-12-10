@@ -53,7 +53,11 @@ written, and the `.nfo` text.
 By default the app takes the site's main poster and background, and fills the other types (clear logo, clear
 art, banner, landscape, missing season posters) from Fanart.tv, preferring your language and then the most liked
 image. Under **Artwork** in Details, a picture marked *N options* has alternatives: click it to see every image
-found on the title's site and on Fanart.tv (with language and likes), and click one to use it. Your pick is
+found, and click one to use it. The app asks every artwork site you have set up, whichever site the title was
+matched on: TMDB, TheTVDB, TVmaze (no key needed) and Fanart.tv, using the title's TMDB, IMDb or TheTVDB id.
+So a title matched on Trakt or OMDb, which have no pictures, still gets the full choice. *Looked on* under the
+pictures shows how many images each site gave, or why it gave none (no key, no id, or an error); *Search again*
+asks them all again. In the picker, the source buttons filter by site. Your pick is
 remembered for that title, so later episodes of the same show use it too, and the list and plan update straight
 away. *Back to automatic* undoes the pick. Images already written to the library are not replaced; undo and sort
 again to change them.

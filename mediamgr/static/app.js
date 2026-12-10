@@ -562,7 +562,7 @@ async function openDetails(it) {
         ${art.length ? `<div><h4>Artwork <span class="muted">· click a picture to choose another</span></h4><div class="arts">${art.map(([k, u]) => {
           const n = (artOpts.options?.[k] || []).length;
           return `<figure data-type="${esc(k)}" class="${n > 1 ? "pickable" : ""}${artOpts.chosen?.[k] ? " chosen" : ""}">${u ? `<img alt="" loading="lazy" src="${esc(img(u))}">` : `<div class="noart">none</div>`}<figcaption>${esc(artLabel(k))}${n > 1 ? `<span class="n">${n} options</span>` : ""}${artOpts.chosen?.[k] ? `<span class="n">your pick</span>` : ""}</figcaption></figure>`;
-        }).join("")}</div><div id="art-picker"></div></div>` : ""}
+        }).join("")}</div>${artSources(artOpts)}<div id="art-picker"></div></div>` : ""}
         ${ops ? `<div><h4>Files it will write</h4><ul class="oplist">${ops}</ul></div>` : `<div class="muted">${esc(d.plan_error || "")}</div>`}
         ${(d.nfo || []).map((n) => `<details><summary>${esc(baseName(n.path))}</summary><pre>${esc(n.text)}</pre></details>`).join("")}
       </div>`;
@@ -571,6 +571,15 @@ async function openDetails(it) {
   }
   $(".close", body)?.addEventListener("click", () => $("#details").close());
   wireArtPicker(it, body);
+}
+
+function artSources(res) {
+  const src = res.sources || [];
+  if (!src.length) return "";
+  return `<div class="art-sources"><span class="muted small">Looked on:</span>${src.map((s) => s.count
+    ? `<span class="chip good" title="${esc(s.label)}">${esc(s.label)} · ${s.count}</span>`
+    : `<span class="chip ${s.error ? "bad" : ""}" title="${esc(s.note)}">${esc(s.label)}: ${esc(s.note)}</span>`).join("")}
+    <button class="btn ghost art-refresh" title="Ask every site again">Search again</button></div>`;
 }
 
 function artLabel(t) {
@@ -584,6 +593,11 @@ function wireArtPicker(it, body) {
   const job = jobFor(it);
   const q = `kind=${encodeURIComponent(job.kind)}&provider=${encodeURIComponent(job.provider)}&id=${encodeURIComponent(job.id)}`;
   const img = (url) => `/api/poster?provider=${encodeURIComponent(job.provider)}&url=${encodeURIComponent(url)}&title=${encodeURIComponent(it.match.title)}`;
+  $(".art-refresh", body)?.addEventListener("click", async (e) => {
+    e.target.disabled = true; e.target.innerHTML = `<span class="spinner"></span> Searching`;
+    await api("GET", "/api/artwork?refresh=true&" + q).catch((err) => toast(err.message));
+    openDetails(it);
+  });
   $$(".arts figure.pickable", body).forEach((fig) => fig.addEventListener("click", async () => {
     const type = fig.dataset.type, box = $("#art-picker", body);
     $$(".arts figure", body).forEach((f) => f.classList.toggle("open", f === fig));
@@ -591,13 +605,20 @@ function wireArtPicker(it, body) {
     const res = await api("GET", "/api/artwork?" + q);
     const list = res.options[type] || [];
     const current = res.chosen[type] || list[0]?.url;
+    const bySource = {};
+    list.forEach((o) => { bySource[o.source] = (bySource[o.source] || 0) + 1; });
     box.innerHTML = `<div class="pick-head"><b>${esc(artLabel(type))}</b> <span class="muted small">${list.length} found</span>
         ${res.chosen[type] ? `<button class="btn ghost reset">Back to automatic</button>` : ""}<button class="btn ghost done">Close</button></div>
+      ${Object.keys(bySource).length > 1 ? `<div class="pick-src"><button class="psrc on" data-s="">All</button>${Object.entries(bySource).map(([s, n]) => `<button class="psrc" data-s="${esc(s)}">${esc(s)} · ${n}</button>`).join("")}</div>` : ""}
       <div class="pick-grid ${type === "poster" || type.startsWith("season") ? "tall" : ""}">${list.map((o, i) => `
-        <button class="pick ${o.url === current ? "on" : ""}" data-i="${i}" title="${esc(o.source)}${o.lang ? " · " + esc(o.lang) : ""}">
+        <button class="pick ${o.url === current ? "on" : ""}" data-i="${i}" data-s="${esc(o.source)}" title="${esc(o.source)}${o.lang ? " · " + esc(o.lang) : ""}">
           <img alt="" loading="lazy" src="${esc(img(o.thumb || o.url))}">
-          <span>${esc(o.source)}${o.lang ? " · " + esc(o.lang) : ""}${o.likes ? ` · ♥ ${o.likes}` : ""}${o.auto ? " · automatic pick" : ""}</span>
+          <span>${esc(o.source)}${o.lang ? " · " + esc(o.lang) : ""}${o.likes ? ` · ♥ ${o.likes}` : ""}${o.auto ? " · <b>automatic pick</b>" : ""}</span>
         </button>`).join("")}</div>`;
+    $$(".psrc", box).forEach((b) => b.addEventListener("click", () => {
+      $$(".psrc", box).forEach((x) => x.classList.toggle("on", x === b));
+      $$(".pick", box).forEach((p) => { p.hidden = !!b.dataset.s && p.dataset.s !== b.dataset.s; });
+    }));
     const save = async (url) => {
       try {
         await api("PUT", "/api/artwork", { ...job, type, url });

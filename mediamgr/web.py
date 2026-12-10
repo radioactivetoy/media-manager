@@ -289,8 +289,10 @@ def create_app(service: Service | None = None) -> FastAPI:
         return out
 
     @app.get("/api/artwork")
-    def api_artwork(kind: str, provider: str, id: str):
-        """Every image found for one title, so the user can pick another poster, fanart, logo..."""
+    def api_artwork(kind: str, provider: str, id: str, refresh: bool = False):
+        """Every image found for one title on every artwork site, so the user can pick another poster, fanart, logo..."""
+        if refresh:
+            svc.providers._art_cache.pop((kind, provider, id), None)
         return svc.providers.art_options(kind, provider, id)
 
     @app.put("/api/artwork")

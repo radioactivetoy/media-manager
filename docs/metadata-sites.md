@@ -47,7 +47,8 @@ Fanart.tv looks movies up by TMDB or IMDb ID, and shows by TheTVDB ID. So:
 ## Picking other images
 
 TMDB, TheTVDB and TVmaze list every poster and background they have for a title, and Fanart.tv adds its own.
-Details lets you choose any of them per title; see [Choosing artwork](user-guide.md#choosing-artwork).
+All of them are asked for every title, whichever site it was matched on, as long as the site is set up and the
+title has an id it understands. Details lets you choose any of them per title; see [Choosing artwork](user-guide.md#choosing-artwork).
 
 ## Why not AniDB
 

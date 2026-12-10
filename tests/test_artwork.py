@@ -16,6 +16,7 @@ def test_pick_artwork_is_remembered_and_used(service, media):
     opts = c.get("/api/artwork", params=q).json()
     posters = opts["options"]["poster"]
     assert len(posters) > 1 and posters[0].get("auto") and opts["chosen"] == {}
+    assert sum(1 for p in posters if p.get("auto")) == 1
     pick = posters[2]["url"]
     assert c.put("/api/artwork", json={**q, "type": "poster", "url": "https://evil.example/x.jpg"}).status_code == 502
     assert c.put("/api/artwork", json={**q, "type": "poster", "url": pick}).json()["chosen"] == {"poster": pick}
@@ -51,3 +52,37 @@ def test_tmdb_and_fanart_option_lists():
     a = f.all_art("tv", tvdb_id="81189")
     assert a["poster"][0]["url"].endswith("x.jpg") and "/preview/" in a["poster"][0]["thumb"]
     assert a["season2"][0]["url"].endswith("s.jpg")
+
+
+def test_trakt_match_gets_images_from_every_artwork_site(tmp_path):
+    from mediamgr.config import Settings
+    from mediamgr.providers import Providers
+
+    def handler(req):
+        p, u = req.url.path, str(req.url)
+        if "trakt" in u and p.endswith("/shows/154997"):
+            return httpx.Response(200, json={"title": "Severance", "year": 2022,
+                                             "ids": {"trakt": 154997, "tvdb": 371980, "tmdb": 95396, "imdb": "tt11280740"}})
+        if "themoviedb" in u and p.endswith("/tv/95396/images"):
+            return httpx.Response(200, json={"posters": [{"file_path": "/t1.jpg", "iso_639_1": "en"}], "backdrops": [{"file_path": "/t2.jpg"}]})
+        if "tvmaze" in u and p.endswith("/lookup/shows"):
+            return httpx.Response(200, json={"id": 44933})
+        if "tvmaze" in u and p.endswith("/shows/44933/images"):
+            return httpx.Response(200, json=[{"type": "poster", "resolutions": {"original": {"url": "https://static.tvmaze.com/m.jpg"}}}])
+        if "fanart" in u and p.endswith("/tv/371980"):
+            return httpx.Response(200, json={"tvposter": [{"url": "https://assets.fanart.tv/fanart/tv/371980/tvposter/f.jpg", "lang": "en", "likes": "3"}],
+                                             "hdtvlogo": [{"url": "https://assets.fanart.tv/fanart/tv/371980/hdtvlogo/l.png", "lang": "en"}]})
+        return httpx.Response(404, json={})
+
+    s = Settings(config_dir=str(tmp_path), trakt_client_id="cid", tmdb_api_key="k", fanart_api_key="f")
+    pv = Providers(s)
+    for name in ("trakt", "tmdb", "tvmaze"):
+        pv.get(name)._http = httpx.Client(transport=httpx.MockTransport(handler))
+    pv.fanart._http = httpx.Client(transport=httpx.MockTransport(handler))
+    res = pv.art_options("tv", "trakt", "154997")
+    srcs = {x["id"]: x for x in res["sources"]}
+    assert srcs["tmdb"]["count"] == 2 and srcs["tvmaze"]["count"] == 1 and srcs["fanart"]["count"] == 2
+    assert srcs["tvdb"]["note"] == "no key in Settings" and srcs["trakt"]["note"] == "has no image lists"
+    assert {o["source"] for o in res["options"]["poster"]} >= {"TMDB", "TVmaze", "Fanart.tv"}
+    logo = res["options"]["clearlogo"][0]
+    assert logo["auto"] and logo["source"] == "Fanart.tv"  # Fanart.tv filled it in automatically

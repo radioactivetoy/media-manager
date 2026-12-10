@@ -39,6 +39,7 @@ class Providers:
         self.settings = settings
         self._cache: dict[str, Provider] = {}
         self._fanart: FanartTV | None = None
+        self._art_cache: dict[tuple, dict] = {}
 
     def get(self, name: str) -> Provider:
         s = self.settings
@@ -59,6 +60,7 @@ class Providers:
 
     def reset(self):
         self._cache.clear()
+        self._art_cache.clear()
         self._fanart = None
 
     def configured(self, name: str) -> bool:
@@ -159,34 +161,98 @@ class Providers:
             cur[f"season{n}"] = u
         return {k: v for k, v in cur.items() if v}
 
+    ART_SITES = ("tmdb", "tvdb", "tvmaze", "fanart")
+
     def art_options(self, kind: str, site: str, id: str) -> dict:
-        """All images found for a title on its site and on Fanart.tv, by type, with the automatic pick first."""
+        """All images found for a title, by type, with the automatic pick first. Besides the matched site, every
+        other artwork site that is set up is asked too (TMDB, TheTVDB, TVmaze, Fanart.tv), using the title's
+        TMDB, IMDb or TheTVDB id. `sources` says, per site, how many images it gave or why it gave none."""
+        key = (kind, site, id)
+        if key in self._art_cache:
+            res = self._art_cache[key]
+            return {**res, "chosen": self.art_choices(kind, site, id)}
         base = self._movie_base(site, id) if kind == "movie" else self._show_base(site, id)
         opts: dict[str, list[dict]] = {}
         seen: set[str] = set()
+        sources: list[dict] = []
 
-        def add(t, item, source):
-            if item.get("url") and item["url"] not in seen:
-                seen.add(item["url"])
-                opts.setdefault(t, []).append({**item, "source": source})
-
-        for t, url in self._current(base).items():
-            add(t, {"url": url, "thumb": url, "lang": "", "likes": 0, "auto": True}, SITES[site][0])
-        errors = []
-        try:
-            for t, items in self.get(site).art_options(kind, id).items():
+        def add_all(label, art):
+            n = 0
+            for t, items in art.items():
                 for it in items:
-                    add(t, it, SITES[site][0])
-        except ProviderError as e:
-            errors.append(str(e))
-        if self.fanart and site != "fake":
+                    if it.get("url") and it["url"] not in seen:
+                        seen.add(it["url"])
+                        opts.setdefault(t, []).append({**it, "source": label})
+                        n += 1
+            return n
+
+        def ask(sid, label, fn):
             try:
-                for t, items in self.fanart.all_art(kind, base.tmdb_id, base.imdb_id, getattr(base, "tvdb_id", "")).items():
-                    for it in items:
-                        add(t, it, "Fanart.tv")
+                n = add_all(label, fn())
+                sources.append({"id": sid, "label": label, "count": n, "note": "" if n else "no images for this title"})
             except ProviderError as e:
-                errors.append(str(e))
-        return {"options": opts, "chosen": self.art_choices(kind, site, id), "errors": errors}
+                sources.append({"id": sid, "label": label, "count": 0, "note": str(e), "error": True})
+
+        def skip(sid, label, note):
+            sources.append({"id": sid, "label": label, "count": 0, "note": note})
+
+        current = self._current(base)
+
+        def finish():
+            # The automatic pick goes first in each list, marked, keeping the site it came from.
+            for t, url in current.items():
+                items = opts.setdefault(t, [])
+                hit = next((i for i in items if i["url"] == url), None)
+                if hit:
+                    items.remove(hit)
+                else:
+                    hit = {"url": url, "thumb": url, "lang": "", "likes": 0, "source": SITES[site][0]}
+                items.insert(0, {**hit, "auto": True})
+            res = {"options": opts, "sources": sources}
+            if not any(x.get("error") for x in sources):
+                self._art_cache[key] = res  # a list missing a site because of a network error is not kept
+            return {**res, "chosen": self.art_choices(kind, site, id)}
+
+        if site == "fake":
+            ask("fake", SITES["fake"][0], lambda: self.get("fake").art_options(kind, id))
+            return finish()
+
+        tmdb_id, imdb_id, tvdb_id = base.tmdb_id, base.imdb_id, getattr(base, "tvdb_id", "")
+        # the matched site first
+        if site in ("tmdb", "tvdb", "tvmaze"):
+            ask(site, SITES[site][0], lambda: self.get(site).art_options(kind, id))
+        else:
+            skip(site, SITES[site][0], "has no image lists")
+        # then every other artwork site
+        if site != "tmdb":
+            if not self.configured("tmdb"):
+                skip("tmdb", "TMDB", "no key in Settings")
+            elif not tmdb_id:
+                skip("tmdb", "TMDB", "no TMDB id for this title")
+            else:
+                ask("tmdb", "TMDB", lambda: self.get("tmdb").art_options(kind, tmdb_id))
+        if site != "tvdb":
+            if not self.configured("tvdb"):
+                skip("tvdb", "TheTVDB", "no key in Settings")
+            elif kind == "movie" or not tvdb_id:
+                skip("tvdb", "TheTVDB", "no TheTVDB id for this title")
+            else:
+                ask("tvdb", "TheTVDB", lambda: self.get("tvdb").art_options(kind, tvdb_id))
+        if site != "tvmaze" and kind == "tv":
+            def tvmaze():
+                mid = self.get("tvmaze").lookup(tvdb_id, imdb_id)
+                return self.get("tvmaze").art_options("tv", mid) if mid else {}
+            if tvdb_id or imdb_id:
+                ask("tvmaze", "TVmaze", tvmaze)
+            else:
+                skip("tvmaze", "TVmaze", "no TheTVDB or IMDb id for this title")
+        if not self.settings.fanart_api_key:
+            skip("fanart", "Fanart.tv", "no key in Settings")
+        elif not ((tmdb_id or imdb_id) if kind == "movie" else tvdb_id):
+            skip("fanart", "Fanart.tv", "needs a TMDB or IMDb id" if kind == "movie" else "needs a TheTVDB id")
+        else:
+            ask("fanart", "Fanart.tv", lambda: self.fanart.all_art(kind, tmdb_id, imdb_id, tvdb_id))
+        return finish()
 
     # ---------------------------------------------------------- metadata with artwork
     def movie(self, site: str, id: str) -> MovieMeta:

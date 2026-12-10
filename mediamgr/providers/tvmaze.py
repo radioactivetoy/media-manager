@@ -49,6 +49,15 @@ class TVmazeProvider(HttpMixin, Provider):
             season_posters={x["number"]: x["image"]["original"] for x in emb.get("seasons", []) if x.get("image")},
         )
 
+    def lookup(self, tvdb_id: str = "", imdb_id: str = "") -> str:
+        """TVmaze id of a show known by its TheTVDB or IMDb id ('' when TVmaze doesn't have it)."""
+        for key, val in (("thetvdb", tvdb_id), ("imdb", imdb_id)):
+            if val:
+                s = self._get_json(f"{API}/lookup/shows", params={key: val}, allow_404=True)
+                if s and s.get("id"):
+                    return str(s["id"])
+        return ""
+
     def art_options(self, kind, id):
         if kind != "tv":
             return {}
