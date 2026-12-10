@@ -97,3 +97,38 @@ def test_subfolders_of_a_scanned_folder_count_as_scanned(service, media):
     assert matched and all(i.get("cached") for i in matched)  # straight from the parent's scan
     service.scan_and_match(str(root / "manual"), recursive=False)
     assert service.cache.scanned(str(root / "manual"))["recursive"] is False
+
+
+def test_ignored_files_and_folders_are_left_out(service, media):
+    from fastapi.testclient import TestClient
+    from mediamgr.web import create_app
+    c = TestClient(create_app(service))
+    c.post("/api/auth/setup", json={"user": "u", "password": "password123"})
+    root = (media / "source/manual").resolve()
+    names = {i["name"] for i in c.post("/api/scan", json={"path": str(root)}).json()["items"]}
+    assert "Spirited Away.mkv" in names
+    sub = next(d for d in root.iterdir() if d.is_dir())
+    assert c.post("/api/ignore", json={"paths": [str(root / "Spirited Away.mkv"), str(sub)]}).json()["ignored"] == 2
+    assert c.post("/api/ignore", json={"paths": ["/etc"]}).status_code == 403
+    res = c.post("/api/scan", json={"path": str(root)}).json()
+    left = {i["name"] for i in res["items"]}
+    assert "Spirited Away.mkv" not in left and not any(i["path"].startswith(str(sub)) for i in res["items"])
+    assert {e["name"] for e in res["ignored"]} == {"Spirited Away.mkv", sub.name}
+    browse = c.get("/api/browse", params={"path": str(root)}).json()
+    assert sub.name not in {d["name"] for d in browse["dirs"]} and "Spirited Away.mkv" not in {v["name"] for v in browse["videos"]}
+    assert c.post("/api/unignore", json={"paths": [str(sub)]}).json()["returned"] == 1
+    again = c.post("/api/scan", json={"path": str(root)}).json()
+    assert any(i["path"].startswith(str(sub)) for i in again["items"]) and len(again["ignored"]) == 1
+
+
+def test_rematch_forgets_the_pick_for_those_files_only(service, media):
+    root = media / "source/manual"
+    res = service.scan_and_match(str(root))
+    sa = next(i for i in res["items"] if i["name"] == "Spirited Away.mkv")
+    other = next(i for i in res["items"] if i["match"] and i["name"] != "Spirited Away.mkv")
+    for it in (sa, other):
+        service.remember([{"path": it["path"], "match": {**it["match"], "title": "Picked"}}])
+    [fresh] = service.rematch([sa["path"]])
+    assert fresh["match"]["title"] == "Spirited Away" and not fresh.get("cached")
+    again = {i["path"]: i for i in service.scan_and_match(str(root))["items"]}
+    assert again[sa["path"]]["match"]["title"] == "Spirited Away" and again[other["path"]]["match"]["title"] == "Picked"

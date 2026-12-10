@@ -29,9 +29,18 @@ written to the media folders until you sort.
   looked up again.
 - Scanning a folder with *Include subfolders* also covers every folder below it: opening a subfolder later shows
   its results straight away.
-- **Look up again** (shown above remembered results) asks the sites afresh but keeps what you chose yourself.
+- A **↻** icon marks what comes from memory. On a title, show or file it looks just that up again on the
+  sites (and forgets your earlier pick for it). On a folder in the tree it looks the whole folder up again,
+  keeping what you picked with **Change**.
 - Anything unused for 30 days is forgotten. Change the number of days, or forget everything now, in Settings
   under *Remembered scans* (0 days keeps it until sorted or forgotten by hand).
+
+## Ignore
+
+**Ignore** on a title, or **⊘** on a folder in the tree (shown when you point at it), sets it aside: it is no
+longer scanned, shown in the tree, sorted by watch folders or checked by Library health. Nothing changes on
+disk. The **Ignored** tab of the folder lists what you set aside there; **Return** brings it back. The list is
+kept in `/config/ignored.json`.
 
 ## Filters and views
 

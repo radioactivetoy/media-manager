@@ -15,6 +15,7 @@ artwork.json
 cache.db*
 auto.jsonl
 health.json
+ignored.json
 backup/
 *.gitbundle
 

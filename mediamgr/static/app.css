@@ -151,7 +151,7 @@ main{flex:1;min-height:0;display:flex}
 .treehead input[type=checkbox]{width:14px;height:14px;margin:0}
 .tree,.tree ul{list-style:none;margin:0;padding:0}
 .tree ul{padding-left:12px;border-left:1px solid var(--line);margin-left:14px}
-.trow{display:grid;grid-template-columns:20px 18px minmax(0,1fr) auto;align-items:center;gap:4px;padding:4px 8px 4px 2px;border-radius:7px;cursor:pointer;font-size:14px;line-height:1.3}
+.trow{display:grid;grid-template-columns:20px 18px minmax(0,1fr) auto auto auto;align-items:center;gap:4px;padding:4px 8px 4px 2px;border-radius:7px;cursor:pointer;font-size:14px;line-height:1.3}
 .trow:hover{background:var(--surface2)}
 .trow.sel{background:var(--accent-soft)}
 .trow.sel .tname{font-weight:700}
@@ -340,3 +340,14 @@ dialog.wide{width:min(900px,calc(100vw - 32px))}
 .health-row .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .health-bar{position:sticky;bottom:0;display:flex;gap:10px;align-items:center;justify-content:flex-end;padding:12px 0;background:var(--bg);border-top:1px solid var(--line);margin-top:12px}
 #page-health .filters{margin:12px auto}
+
+.tign{border:0;background:none;color:var(--muted);cursor:pointer;font-size:14px;padding:0 2px;opacity:0;width:18px}
+.trow:hover .tign,.tign:focus-visible{opacity:1}.tign:hover{color:var(--bad)}
+@media (hover:none){.tign{opacity:.6}}
+.ign-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:4px 0 10px}
+.ign-row{margin-bottom:8px}.ign-row .t svg{vertical-align:-3px;color:var(--muted)}
+
+.rescan,.trescan{border:0;background:none;color:var(--muted);cursor:pointer;padding:2px 4px;margin-left:6px;border-radius:6px;vertical-align:-2px;line-height:0}
+.rescan:hover,.trescan:hover{color:var(--accent);background:var(--surface2)}
+.trescan{display:none;margin:0;width:22px}
+.trow.scanned .trescan{display:inline-block}

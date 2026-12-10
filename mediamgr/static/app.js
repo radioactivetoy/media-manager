@@ -56,6 +56,7 @@ const ICON_KIND = {
   tv: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 21h8M9 2l3 4 3-4"/></svg>`,
 };
 const KIND_LABEL = { unsorted: "Unsorted", movies: "Movies", tv: "TV shows" };
+const ICON_RESCAN = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>`;
 const ICON_FOLDER = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg>`;
 const ICON_FILM = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z" fill="currentColor"/></svg>`;
 const treeCache = new Map();  // path -> browse() answer
@@ -80,15 +81,28 @@ async function treeNode(d) {
   const li = document.createElement("li");
   li.setAttribute("role", "treeitem");
   const row = document.createElement("div");
-  row.className = "trow" + (d.path === state.cwd ? " sel" : "");
+  row.className = "trow" + (d.path === state.cwd ? " sel" : "") + (d.scanned ? " scanned" : "");
   row.dataset.path = d.path;
   row.title = d.kind ? `${KIND_LABEL[d.kind]}: ${d.path}` : d.path;
   const open = expanded.has(d.path);
   row.innerHTML = `<button class="caret ${d.has_dirs === false && !d.videos ? "none" : ""} ${open ? "open" : ""}" aria-label="Expand">${ICON_CARET}</button>
-    <span class="ticon ${d.kind ? "k-" + d.kind : ""}">${ICON_KIND[d.kind] || ICON_FOLDER}</span><span class="tname">${esc(d.name)}</span><span class="tcount">${d.videos == null ? "" : d.videos}</span>`;
+    <span class="ticon ${d.kind ? "k-" + d.kind : ""}">${ICON_KIND[d.kind] || ICON_FOLDER}</span><span class="tname">${esc(d.name)}</span><span class="tcount">${d.videos == null ? "" : d.videos}</span><button class="trescan" title="Scanned before: click to look this folder up again on the sites (keeps what you picked with Change)" aria-label="Look up folder again">${ICON_RESCAN}</button>${d.kind ? "" : `<button class="tign" title="Ignore this folder: not scanned or shown until you return it" aria-label="Ignore folder">⊘</button>`}`;
   li.appendChild(row);
   $(".caret", row).addEventListener("click", async (e) => { e.stopPropagation(); await toggle(d.path, li); });
   row.addEventListener("click", () => selectFolder(d.path));
+  $(".trescan", row).addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (state.cwd !== d.path) await selectFolder(d.path);
+    folderResults.delete(d.path);
+    await scan(d.path, { refresh: true });
+  });
+  $(".tign", row)?.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const inside = state.cwd && (state.cwd === d.path || state.cwd.startsWith(d.path + "/") || state.cwd.startsWith(d.path + "\\"));
+    if (inside) { state.cwd = dirUp(d.path, 1); }
+    await ignorePaths([d.path]);
+    if (inside) { folderResults.delete(state.cwd); await selectFolder(state.cwd); }
+  });
   if (open) await fillChildren(li, d.path);
   return li;
 }
@@ -117,7 +131,7 @@ async function toggle(path, li) {
 
 async function selectFolder(path) {
   const changed = state.cwd !== path;
-  const prevCwd = state.cwd, prevState = { items: state.items, threshold: state.threshold, notes: $("#notes").innerHTML };
+  const prevCwd = state.cwd, prevState = { items: state.items, threshold: state.threshold, notes: $("#notes").innerHTML, ignored: state.ignored };
   state.cwd = path;
   $$(".trow").forEach((r) => r.classList.toggle("sel", r.dataset.path === path));
   const data = await listing(path);
@@ -144,18 +158,17 @@ async function selectFolder(path) {
   if (changed && folderResults.has(path)) {
     // Back to a folder scanned in this visit: show it as it was left.
     const kept = folderResults.get(path);
-    state.items = kept.items; state.threshold = kept.threshold;
+    state.items = kept.items; state.threshold = kept.threshold; state.ignored = kept.ignored || [];
     $("#notes").innerHTML = kept.notes;
-    $("#lookup-again")?.addEventListener("click", () => scan(path, { refresh: true }));
     showScanResults();
   } else if (changed && data.scanned) {
     // Scanned before (another visit): the server remembers the matches, so this is quick and needs no sites.
     $("#recursive").checked = data.scanned.recursive;
-    state.items = [];
+    state.items = []; state.ignored = [];
     scan(path);
   } else if (changed || !state.items.length) {
     // A new folder starts clean: the old results would only confuse.
-    state.items = [];
+    state.items = []; state.ignored = [];
     $("#results-area").hidden = $("#toolbar2").hidden = true;
     $("#notes").innerHTML = "";
     $("#empty-state").hidden = false;
@@ -191,12 +204,15 @@ $("#site-pill").addEventListener("click", () => showPage("settings"));
    (/config/cache.db) across reloads and restarts. Nothing is written to the media folders until you sort. */
 const folderResults = new Map();
 function keepFolder() {
-  if (state.cwd && state.items.length) folderResults.set(state.cwd, { items: state.items, threshold: state.threshold, notes: $("#notes").innerHTML });
+  if (state.cwd && state.items.length) folderResults.set(state.cwd, { items: state.items, threshold: state.threshold, notes: $("#notes").innerHTML, ignored: state.ignored });
 }
 function showScanResults() {
-  $("#empty-state").hidden = state.items.length > 0;
-  $("#results-area").hidden = !state.items.length;
-  $("#toolbar2").hidden = !state.items.length;
+  const any = state.items.length > 0 || (state.ignored || []).length > 0;
+  if (!state.items.length && state.filter !== "ignored" && any) { state.filter = "ignored"; $$(".filter").forEach((x) => x.classList.toggle("active", x.dataset.f === "ignored")); }
+  if (state.filter === "ignored" && !(state.ignored || []).length) { state.filter = "all"; $$(".filter").forEach((x) => x.classList.toggle("active", x.dataset.f === "all")); }
+  $("#empty-state").hidden = any;
+  $("#results-area").hidden = !any;
+  $("#toolbar2").hidden = !any;
   render();
 }
 
@@ -208,6 +224,7 @@ async function scan(path, { refresh = false } = {}) {
     const res = await api("POST", "/api/scan", { path, recursive: $("#recursive").checked, refresh });
     if (state.cwd !== path) return;  // the user moved on; the server cache still has it
     state.threshold = res.auto_threshold;
+    state.ignored = res.ignored || [];
     state.items = res.items.map((it, i) => ({ ...it, idx: i,
       selected: it.selected ?? (!!it.match && it.confidence >= res.auto_threshold && !it.in_library),
       overrides: it.overrides || {}, plan: null, result: null }));
@@ -215,13 +232,11 @@ async function scan(path, { refresh = false } = {}) {
     let notes = "";
     for (const e of res.errors) notes += `<div class="note bad">${esc(e)}</div>`;
     for (const a of res.archives) notes += `<div class="note"><b>${esc(baseName(a.folder))}</b> is compressed. Extract it first, then scan again.</div>`;
-    const cached = res.items.filter((x) => x.cached).length;
-    if (cached && !refresh) notes += `<div class="note info">${cached === res.items.length ? "All" : cached} of these ${cached === res.items.length ? "" : `${res.items.length} `}were matched before, so they come from the app's memory. <button class="btn ghost" id="lookup-again">Look up again</button> asks the sites afresh and keeps what you picked yourself.</div>`;
     $("#notes").innerHTML = notes;
-    $("#lookup-again")?.addEventListener("click", () => scan(path, { refresh: true }));
     if (!state.items.length) $("#empty-state").innerHTML = `<h2>No videos here</h2><p>${$("#recursive").checked ? "Nothing found in this folder or below it." : "Turn on Include subfolders to look deeper."}</p>`;
     showScanResults();
     const tc = treeCache.get(path); if (tc) tc.scanned = { recursive: $("#recursive").checked };
+    $$(".trow").find((r) => r.dataset.path === path)?.classList.add("scanned");
     keepFolder();
     await preview(state.items.filter((it) => it.match));
     loadMediaInfo(state.items);
@@ -456,9 +471,11 @@ const openGroups = new Set();  // group keys expanded in list view
 
 function render() {
   const all = groups();
-  const counts = { all: all.length, ready: 0, check: 0, none: 0, done: 0 };
+  const counts = { all: all.length, ready: 0, check: 0, none: 0, done: 0, ignored: (state.ignored || []).length };
   all.forEach((g) => counts[g.status]++);
   for (const k in counts) $("#c-" + k).textContent = counts[k];
+  $('.filter[data-f="ignored"]').hidden = !counts.ignored && state.filter !== "ignored";
+  if (state.filter === "ignored") { renderIgnored(); updateCount(); return; }
   const q = $("#search-filter").value.toLowerCase();
   const shown = all.filter((g) => (state.filter === "all" || g.status === state.filter) && (!q || (g.title + " " + g.items.map((i) => i.name).join(" ")).toLowerCase().includes(q)));
   $$(".vbtn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === state.view)));
@@ -472,6 +489,41 @@ function render() {
   else if (state.view === "list") renderList(wall, shown);
   else for (const g of shown) wall.appendChild(state.view === "posters" ? posterTile(g) : card(g));
   updateCount();
+}
+
+/* ---------- ignore: set files or folders aside until you return them ---------- */
+async function ignorePaths(paths) {
+  if (!paths.length) return;
+  try { await api("POST", "/api/ignore", { paths }); } catch (e) { return toast(e.message); }
+  const gone = new Set(paths);
+  const isGone = (p) => gone.has(p) || paths.some((d) => p.startsWith(d + "/") || p.startsWith(d + "\\"));
+  state.items = state.items.filter((x) => !isGone(x.path));
+  state.items.forEach((x, n) => (x.idx = n));
+  state.ignored = await api("GET", `/api/ignored?path=${encodeURIComponent(state.cwd)}`).catch(() => state.ignored || []);
+  keepFolder(); treeCache.clear(); await buildTree();
+  toast(`Ignored ${paths.length === 1 ? baseName(paths[0]) : paths.length + " items"}. Find ${paths.length === 1 ? "it" : "them"} under the Ignored tab to return ${paths.length === 1 ? "it" : "them"}.`);
+  showScanResults();
+}
+async function returnPaths(paths) {
+  try { await api("POST", "/api/unignore", { paths }); } catch (e) { return toast(e.message); }
+  treeCache.clear(); await buildTree();
+  folderResults.delete(state.cwd);
+  await scan(state.cwd);
+  toast(`Returned ${paths.length === 1 ? baseName(paths[0]) : paths.length + " items"}.`);
+}
+function renderIgnored() {
+  const wall = $("#wall");
+  wall.className = "view-list";
+  const list = state.ignored || [];
+  wall.innerHTML = list.length ? `<div class="ign-head"><span class="small muted">Not scanned or shown until you return ${list.length === 1 ? "it" : "them"}. Nothing was changed on disk.</span>${list.length > 1 ? `<button class="btn ghost" id="ign-all">Return all</button>` : ""}</div>` : `<div class="empty-state">Nothing ignored here.</div>`;
+  for (const e of list) {
+    const row = document.createElement("div");
+    row.className = "hrow ign-row";
+    row.innerHTML = `<div><div class="t">${e.folder ? ICON_FOLDER : ICON_FILM} ${esc(e.name)}</div><div class="mono small muted">${esc(libRel(e.path))}</div><div class="small muted">Ignored ${ago(e.time)}${e.exists ? "" : " · no longer on disk"}</div></div><div><button class="btn">Return</button></div>`;
+    $("button", row).addEventListener("click", () => returnPaths([e.path]));
+    wall.appendChild(row);
+  }
+  $("#ign-all")?.addEventListener("click", () => returnPaths(list.map((e) => e.path)));
 }
 
 function info(g) {
@@ -503,10 +555,31 @@ function wireGroup(el, g, i) {
   gsel?.addEventListener("change", (e) => { i.selectable.forEach((x) => (x.selected = e.target.checked)); render(); });
   gsel?.addEventListener("click", (e) => e.stopPropagation());
   $(".change", el)?.addEventListener("click", (e) => { e.stopPropagation(); openMatch(g.items); });
+  $(".rescan", el)?.addEventListener("click", (e) => { e.stopPropagation(); rematch(g.items); });
+  $(".ignore", el)?.addEventListener("click", (e) => { e.stopPropagation(); ignorePaths(g.items.filter((x) => x.result?.status !== "done").map((x) => x.path)); });
   $(".info", el)?.addEventListener("click", (e) => { e.stopPropagation(); openDetails(g.items.find((x) => x.plan?.ok) || i.first); });
 }
 
-const actionBtns = (g, i) => `${i.m ? `<button class="btn ghost info">Details</button>` : ""}${g.done ? "" : `<button class="btn ghost change">${i.m ? "Change" : "Search"}</button>`}`;
+const rescanBtn = (items, what) => items.some((x) => x.cached && x.result?.status !== "done")
+  ? `<button class="rescan" title="Remembered from an earlier scan. Click to look ${esc(what)} up again on the sites (forgets your earlier pick for it)." aria-label="Look up again">${ICON_RESCAN}</button>` : "";
+async function rematch(items) {
+  const paths = items.filter((x) => x.result?.status !== "done").map((x) => x.path);
+  if (!paths.length) return;
+  items.forEach((x) => { x.plan = null; x.cached = false; x.rescanning = true; });
+  render();
+  try {
+    const res = await api("POST", "/api/rematch", { paths });
+    const fresh = new Map(res.items.map((x) => [x.path, x]));
+    for (const x of state.items) {
+      const f = fresh.get(x.path);
+      if (f) Object.assign(x, f, { cached: false, rescanning: false, selected: !!f.match && f.confidence >= state.threshold && !f.in_library, overrides: {}, plan: null, result: null });
+    }
+    keepFolder(); render();
+    await preview(state.items.filter((x) => fresh.has(x.path) && x.match));
+    toast(`Looked up ${paths.length === 1 ? "1 file" : paths.length + " files"} again.`);
+  } catch (e) { toast(e.message); items.forEach((x) => (x.rescanning = false)); render(); }
+}
+const actionBtns = (g, i) => `${i.m ? `<button class="btn ghost info">Details</button>` : ""}${g.done ? "" : `<button class="btn ghost change">${i.m ? "Change" : "Search"}</button><button class="btn ghost ignore" title="Set aside: not scanned or shown again until you return it from the Ignored tab">Ignore</button>`}`;
 
 /* Details view: one wide row per title, overview and every file shown */
 function card(g) {
@@ -517,7 +590,7 @@ function card(g) {
     <div class="card-top">
       ${i.poster("poster")}
       <div class="ct">
-        <h3>${esc(g.title)} ${i.m?.year ? `<span class="y">${i.m.year}</span>` : ""}</h3>
+        <h3>${esc(g.title)} ${i.m?.year ? `<span class="y">${i.m.year}</span>` : ""}${rescanBtn(g.items, "this title")}</h3>
         <div class="chips"><span class="chip">${i.isTv ? "TV show" : "Movie"}</span>${i.m ? `<span class="chip">${esc(siteLabel(i.m.provider))}</span>` : ""}${i.chip}</div>
         <div class="chips muted">${esc(i.summary)}${groupBadges(g)}</div>
         ${i.m?.overview ? `<p class="overview">${esc(i.m.overview)}</p>` : ""}
@@ -576,7 +649,7 @@ function renderList(wall, shown) {
       <span>${groupCheckbox(g, i)}</span>
       <span>${many ? `<button class="caret-btn" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} ${i.isTv ? "episodes" : "files"}">${ICON_CARET}</button>` : ""}</span>
       ${i.poster("lthumb")}
-      <span class="ltitle"><b>${esc(g.title)}</b>${i.m?.year ? ` <span class="y">${i.m.year}</span>` : ""}<span class="lsub">${groupBadges(g)}${i.isTv ? "TV show" : "Movie"} · ${esc(i.summary)}${!many ? ` · <span title="${esc(g.items[0].name)}">${esc(g.items[0].name)}</span>` : ""}</span></span>
+      <span class="ltitle"><b>${esc(g.title)}</b>${i.m?.year ? ` <span class="y">${i.m.year}</span>` : ""}${rescanBtn(g.items, i.isTv && many ? "this show" : "this title")}<span class="lsub">${groupBadges(g)}${i.isTv ? "TV show" : "Movie"} · ${esc(i.summary)}${!many ? ` · <span title="${esc(g.items[0].name)}">${esc(g.items[0].name)}</span>` : ""}</span></span>
       <span class="lc-site muted small">${i.m ? esc(siteLabel(i.m.provider)) : ""}</span>
       <span>${i.chip}</span>
       <span class="lc-dest mono" title="${esc(dest)}">${esc(dest)}</span>
@@ -620,7 +693,7 @@ function fileRow(it, g) {
   const done = it.result?.status === "done";
   const code = fileLabel(it);
   const newName = it.plan?.ok ? baseName(it.plan.target) : "";
-  let body = `<div>${code ? `<span class="code">${esc(code)}</span>` : ""}${esc(newName || it.name)}${g.items.length > 1 && !groupBadges(g) ? mediaBadges(it) : ""}</div>`;
+  let body = `<div>${code ? `<span class="code">${esc(code)}</span>` : ""}${esc(newName || it.name)}${g.items.length > 1 ? rescanBtn([it], "this file") : ""}${g.items.length > 1 && !groupBadges(g) ? mediaBadges(it) : ""}</div>`;
   if (newName) body += `<div class="src">from ${esc(it.name)}</div>`;
   if (it.result) for (const w of it.result.warnings || []) body += `<div class="w">${esc(w)}</div>`;
   else if (it.plan && !it.plan.ok) body += `<div class="e">${esc(it.plan.error)}</div>`;
@@ -630,6 +703,7 @@ function fileRow(it, g) {
   row.innerHTML = `<input type="checkbox" ${it.selected ? "checked" : ""} ${!it.match || done ? "disabled" : ""} aria-label="Sort this file"><div>${body}</div><div>${right}</div>`;
   $("input", row).addEventListener("change", (e) => { it.selected = e.target.checked; render(); });
   $(".one", row)?.addEventListener("click", () => openMatch([it]));
+  $(".rescan", row)?.addEventListener("click", (e) => { e.stopPropagation(); rematch([it]); });
   return row;
 }
 

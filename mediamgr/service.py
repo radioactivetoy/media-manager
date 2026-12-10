@@ -16,6 +16,8 @@ class Service:
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or load_settings()
         self.cache = Cache(self.settings.config_dir)
+        from .ignore import Ignored
+        self.ignored = Ignored(self.settings.config_dir)
         self.providers = Providers(self.settings, self.cache)
         self.organizer = Organizer(self.settings, self.providers)
         from .auto import AutoSorter
@@ -38,12 +40,13 @@ class Service:
             raise FileNotFoundError(path)
         return p
 
-    def scan_and_match(self, path: str, auto: bool = True, recursive: bool = True, refresh: bool = False) -> dict:
+    def scan_and_match(self, path: str, auto: bool = True, recursive: bool = True, refresh: bool = False,
+                       forget: bool = False) -> dict:
         """Find the videos and match them. What was matched or decided before comes from the cache (unless the file
         changed); refresh=True looks up again online but keeps what you picked or edited yourself."""
         root = self.check_path(path)
         self.cache.prune_daily(self.settings.cache_days)
-        result = scan(root, self.settings.min_video_mb, recursive=recursive)
+        result = scan(root, self.settings.min_video_mb, recursive=recursive, ignore=self.ignored)
         cache: dict[tuple, tuple] = {}
         items = []
         errors = set()
@@ -56,7 +59,7 @@ class Service:
             local = find_local(p, item.guess.kind, roots)
             d["local"] = local.to_dict() if local else None
             d["in_library"] = any(p.is_relative_to(lib) for lib in libraries)
-            cached = self.cache.get_file(item.path)
+            cached = None if forget else self.cache.get_file(item.path)
             if cached and (cached.get("user") or not refresh) and "match" in cached:
                 d.update({k: cached[k] for k in ("match", "confidence", "candidates", "overrides", "selected", "user")
                           if k in cached}, cached=True)
@@ -83,7 +86,16 @@ class Service:
         if auto:
             self.cache.mark_scanned(str(root), recursive)
         return {"path": str(root), "items": items, "archives": result["archives"], "errors": sorted(errors),
+                "ignored": self.ignored.under(root),
                 "auto_threshold": AUTO_THRESHOLD}
+
+    def rematch(self, paths: list[str]) -> list[dict]:
+        """Look these files up again from scratch (your earlier pick for them is dropped)."""
+        out = []
+        for p in paths:
+            res = self.scan_and_match(p, auto=True, recursive=False, refresh=True, forget=True)
+            out.extend(res["items"])
+        return out
 
     def plan(self, jobs: list[dict]) -> list[dict]:
         out = []

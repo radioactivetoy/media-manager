@@ -131,7 +131,7 @@ def _skipped(rel_parts) -> bool:
     return any(p.lower() in SKIP_DIRS for p in rel_parts)
 
 
-def scan(root: str | Path, min_mb: int = 0, recursive: bool = True) -> dict:
+def scan(root: str | Path, min_mb: int = 0, recursive: bool = True, ignore=None) -> dict:
     """Returns {"items": [...], "archives": [...]}: sortable videos, plus RAR/ZIP sets that need extracting first.
     recursive=False looks only at the files directly in the folder (plus their Sample/Featurettes helpers)."""
     root = Path(root)
@@ -148,7 +148,7 @@ def scan(root: str | Path, min_mb: int = 0, recursive: bool = True) -> dict:
     extras: list[tuple[Path, str]] = []
     archive_dirs: dict[Path, list[str]] = {}
     for p in paths:
-        if not p.is_file() or _skipped(p.relative_to(base).parts[:-1]):
+        if not p.is_file() or _skipped(p.relative_to(base).parts[:-1]) or (ignore and ignore(p)):
             continue
         if ARCHIVE_RE.search(p.name):
             archive_dirs.setdefault(p.parent, []).append(p.name)
@@ -185,16 +185,19 @@ def scan(root: str | Path, min_mb: int = 0, recursive: bool = True) -> dict:
     return {"items": items, "archives": archives}
 
 
-def browse(path: str | Path) -> dict:
+def browse(path: str | Path, ignore=None) -> dict:
     """List one directory level for the folder browser: subfolders plus how many videos each contains."""
     path = Path(path)
     dirs, videos = [], []
     for p in sorted(path.iterdir(), key=lambda x: x.name.lower()):
         if p.name.startswith(".") or p.name.lower() in SKIP_DIRS or p.name.lower() in SAMPLE_DIRS:
             continue
+        if ignore and ignore(p):
+            continue
         if p.is_dir():
             try:
-                count = sum(1 for f in p.rglob("*") if f.is_file() and is_video(f) and not is_sample(f))
+                count = sum(1 for f in p.rglob("*") if f.is_file() and is_video(f) and not is_sample(f)
+                            and not (ignore and ignore(f)))
             except OSError:
                 count = 0
             try:

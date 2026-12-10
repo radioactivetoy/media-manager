@@ -226,10 +226,13 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
     def api_browse(path: str | None = None):
         if not path:
             roots = [{"name": f["name"], "kind": f["kind"], "path": str(Path(f["path"]).resolve()), "videos": None,
+                      "scanned": bool(svc.cache.scanned(str(Path(f["path"]).resolve()))),
                       "has_dirs": True, "missing": not Path(f["path"]).is_dir()} for f in svc.settings.folder_list()]
             return {"path": None, "parent": None, "dirs": roots, "videos": []}
         p = svc.check_path(path)
-        out = browse(p)
+        out = browse(p, ignore=svc.ignored)
+        for d in out["dirs"]:
+            d["scanned"] = bool(svc.cache.scanned(d["path"]))
         out["scanned"] = svc.cache.scanned(str(p))
         # Breadcrumb from the configured root down to here, with friendly names for the roots.
         named = {Path(f["path"]).resolve(): f["name"] for f in svc.settings.folder_list()}
@@ -277,6 +280,24 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
             raise HTTPException(400, str(e))
         return {"message": f"Connected to {msg}. {n} finished torrent{'s' if n != 1 else ''} tagged "
                            f"\"{svc.settings.torrent_tag}\" right now."}
+
+    @app.post("/api/rematch")
+    def api_rematch(req: dict):
+        paths = [str(svc.check_path(p)) for p in req.get("paths") or []]
+        return {"items": svc.rematch(paths)}
+
+    @app.post("/api/ignore")
+    def api_ignore(req: dict):
+        paths = [str(svc.check_path(p)) for p in req.get("paths") or []]
+        return {"ignored": svc.ignored.add(paths)}
+
+    @app.post("/api/unignore")
+    def api_unignore(req: dict):
+        return {"returned": svc.ignored.remove(req.get("paths") or [])}
+
+    @app.get("/api/ignored")
+    def api_ignored(path: str):
+        return svc.ignored.under(str(svc.check_path(path)))
 
     @app.get("/api/health")
     def api_health_last():
