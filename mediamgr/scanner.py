@@ -197,7 +197,13 @@ def browse(path: str | Path) -> dict:
                 count = sum(1 for f in p.rglob("*") if f.is_file() and is_video(f) and not is_sample(f))
             except OSError:
                 count = 0
-            dirs.append({"name": p.name, "path": str(p), "videos": count})
+            try:
+                has_dirs = any(c.is_dir() and not c.name.startswith(".") and c.name.lower() not in SKIP_DIRS | SAMPLE_DIRS
+                               for c in p.iterdir())
+            except OSError:
+                has_dirs = False
+            dirs.append({"name": p.name, "path": str(p), "videos": count, "has_dirs": has_dirs})
         elif p.is_file() and is_video(p) and not is_sample(p):
             videos.append({"name": p.name, "path": str(p), "size": p.stat().st_size})
-    return {"path": str(path), "parent": str(path.parent) if path.parent != path else None, "dirs": dirs, "videos": videos}
+    return {"path": str(path), "name": path.name, "parent": str(path.parent) if path.parent != path else None,
+            "dirs": dirs, "videos": videos}

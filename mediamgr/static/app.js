@@ -39,44 +39,110 @@ function showPage(name) {
 }
 $("#logout").addEventListener("click", async () => { await api("POST", "/api/auth/logout"); location.href = "/login"; });
 
-/* ---------- folders ---------- */
-async function browse(path) {
-  const data = await api("GET", "/api/browse" + (path ? "?path=" + encodeURIComponent(path) : ""));
-  state.cwd = data.path;
-  if (!data.path) state.roots = data.dirs;
+/* ---------- paths (work with / and \ so Windows paths display right) ---------- */
+const splitPath = (p) => String(p || "").split(/[\\/]+/).filter(Boolean);
+const baseName = (p) => splitPath(p).pop() || p;
+function dirUp(p, levels) {
+  let s = String(p || "");
+  for (let i = 0; i < levels; i++) s = s.replace(/[\\/][^\\/]*$/, "");
+  return s;
+}
+
+/* ---------- folder tree ---------- */
+const ICON_CARET = `<svg width="12" height="12" viewBox="0 0 12 12"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+const ICON_FOLDER = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg>`;
+const ICON_FILM = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z" fill="currentColor"/></svg>`;
+const treeCache = new Map();  // path -> browse() answer
+const expanded = new Set();
+
+async function listing(path) {
+  const key = path || "";
+  if (!treeCache.has(key)) treeCache.set(key, await api("GET", "/api/browse" + (path ? "?path=" + encodeURIComponent(path) : "")));
+  return treeCache.get(key);
+}
+
+async function buildTree() {
+  const roots = await listing(null);
+  state.roots = roots.dirs;
+  const ul = $("#tree");
+  ul.innerHTML = "";
+  for (const d of roots.dirs) ul.appendChild(await treeNode(d));
+  if (!state.cwd && roots.dirs.length) selectFolder(roots.dirs[0].path);
+}
+
+async function treeNode(d) {
+  const li = document.createElement("li");
+  li.setAttribute("role", "treeitem");
+  const row = document.createElement("div");
+  row.className = "trow" + (d.path === state.cwd ? " sel" : "");
+  row.dataset.path = d.path;
+  row.title = d.path;
+  const open = expanded.has(d.path);
+  row.innerHTML = `<button class="caret ${d.has_dirs === false && !d.videos ? "none" : ""} ${open ? "open" : ""}" aria-label="Expand">${ICON_CARET}</button>
+    <span class="ticon">${ICON_FOLDER}</span><span class="tname">${esc(d.name)}</span><span class="tcount">${d.videos == null ? "" : d.videos}</span>`;
+  li.appendChild(row);
+  $(".caret", row).addEventListener("click", async (e) => { e.stopPropagation(); await toggle(d.path, li); });
+  row.addEventListener("click", () => selectFolder(d.path));
+  if (open) await fillChildren(li, d.path);
+  return li;
+}
+
+async function fillChildren(li, path) {
+  li.querySelector(":scope > ul")?.remove();
+  const data = await listing(path);
+  const ul = document.createElement("ul");
+  ul.setAttribute("role", "group");
+  for (const c of data.dirs) ul.appendChild(await treeNode(c));
+  for (const v of data.videos.slice(0, 40)) {
+    const leaf = document.createElement("li");
+    leaf.innerHTML = `<div class="tleaf" title="${esc(v.name)}"><span></span><span class="ticon">${ICON_FILM}</span><span>${esc(v.name)}</span></div>`;
+    ul.appendChild(leaf);
+  }
+  if (data.videos.length > 40) { const m = document.createElement("li"); m.className = "tmore"; m.textContent = `+ ${data.videos.length - 40} more videos`; ul.appendChild(m); }
+  li.appendChild(ul);
+}
+
+async function toggle(path, li) {
+  const caret = li.querySelector(":scope > .trow .caret");
+  if (expanded.has(path)) { expanded.delete(path); li.querySelector(":scope > ul")?.remove(); caret.classList.remove("open"); }
+  else { expanded.add(path); caret.classList.add("open"); await fillChildren(li, path); }
+}
+
+async function selectFolder(path) {
+  state.cwd = path;
+  $$(".trow").forEach((r) => r.classList.toggle("sel", r.dataset.path === path));
+  const data = await listing(path);
+  $("#folder-title").textContent = data.name || baseName(path);
   const crumbs = $("#crumbs");
   crumbs.innerHTML = "";
-  const home = document.createElement("button");
-  home.textContent = "All folders"; home.onclick = () => browse(null);
-  crumbs.appendChild(home);
-  if (data.path) {
-    const root = state.roots.find((r) => data.path === r.path || data.path.startsWith(r.path + "/")) || { path: data.path, name: data.path };
-    const parts = [[root.name.replace(/^Incoming: /, ""), root.path]];
-    let acc = root.path;
-    for (const r of data.path.slice(root.path.length).split("/").filter(Boolean)) { acc += "/" + r; parts.push([r, acc]); }
-    for (const [label, p] of parts) {
-      const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "/";
-      const b = document.createElement("button"); b.textContent = label; b.onclick = () => browse(p);
-      crumbs.append(sep, b);
-    }
-    $("#folder-title").textContent = parts[parts.length - 1][0];
-  } else $("#folder-title").textContent = "Incoming";
-  const box = $("#folders");
-  box.innerHTML = "";
-  for (const d of data.dirs) {
-    const b = document.createElement("button");
-    b.className = "folder" + (data.path ? "" : " root");
-    const n = d.videos == null ? "" : `${d.videos} video${d.videos === 1 ? "" : "s"}`;
-    b.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg><b>${esc(d.name)}</b><span class="n">${n}</span>`;
-    b.onclick = () => browse(d.path);
-    box.appendChild(b);
-  }
-  if (data.path && data.videos.length) {
-    const s = document.createElement("span"); s.className = "muted small"; s.style.alignSelf = "center";
-    s.textContent = `${data.videos.length} video${data.videos.length === 1 ? "" : "s"} directly in this folder`;
-    box.appendChild(s);
-  }
-  $("#scan-btn").disabled = !data.path;
+  (data.crumbs || []).forEach((c, i) => {
+    if (i) { const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "›"; crumbs.appendChild(sep); }
+    const b = document.createElement("button"); b.textContent = c.name; b.onclick = () => revealFolder(c.path);
+    crumbs.appendChild(b);
+  });
+  const n = document.createElement("span");
+  n.className = "muted small"; n.style.marginLeft = "10px";
+  n.textContent = `${data.total_videos ?? 0} video${data.total_videos === 1 ? "" : "s"} here and below`;
+  crumbs.appendChild(n);
+  $("#scan-btn").disabled = false;
+  // Open the selected folder in the tree so its subfolders are visible.
+  const row = $$(".trow").find((r) => r.dataset.path === path);
+  if (row && !expanded.has(path) && (data.dirs.length || data.videos.length)) await toggle(path, row.parentElement);
+}
+
+async function revealFolder(path) {
+  // Expand every ancestor (from the breadcrumb) so the node exists, then select it.
+  const data = await listing(path);
+  for (const c of data.crumbs || []) expanded.add(c.path);
+  expanded.delete(path);
+  await buildTree();
+  await selectFolder(path);
+}
+
+async function refreshTree() {
+  treeCache.clear();
+  await buildTree();
+  if (state.cwd) await selectFolder(state.cwd);
 }
 $("#scan-btn").addEventListener("click", () => scan(state.cwd));
 
@@ -91,7 +157,7 @@ async function scan(path) {
     state.items = res.items.map((it, i) => ({ ...it, idx: i, selected: !!it.match && it.confidence >= res.auto_threshold, overrides: {}, plan: null, result: null }));
     let notes = "";
     for (const e of res.errors) notes += `<div class="note bad">${esc(e)}</div>`;
-    for (const a of res.archives) notes += `<div class="note"><b>${esc(a.folder.split("/").pop())}</b> is compressed. Extract it first, then scan again.</div>`;
+    for (const a of res.archives) notes += `<div class="note"><b>${esc(baseName(a.folder))}</b> is compressed. Extract it first, then scan again.</div>`;
     $("#notes").innerHTML = notes;
     $("#empty-state").hidden = state.items.length > 0;
     if (!state.items.length) $("#empty-state").innerHTML = `<h2>No videos here</h2><p>${$("#recursive").checked ? "Nothing found in this folder or below it." : "Turn on Include subfolders to look deeper."}</p>`;
@@ -181,7 +247,7 @@ function card(g) {
   const pct = Math.round(g.conf * 100);
   const chip = { ready: `<span class="chip good">${pct}% match</span>`, check: `<span class="chip warn">${pct}% match, check it</span>`, none: `<span class="chip bad">${esc(first.error || "Not found")}</span>`, done: `<span class="chip good">Sorted</span>` }[g.status];
   const isTv = m ? m.kind === "tv" : first.guess.kind === "episode";
-  const dests = [...new Set(g.items.filter((i) => i.plan?.ok).map((i) => i.plan.target.split("/").slice(0, isTv ? -2 : -1).join("/")))];
+  const dests = [...new Set(g.items.filter((i) => i.plan?.ok).map((i) => dirUp(i.plan.target, isTv ? 2 : 1)))];
   const subs = g.items.reduce((n, i) => n + i.subtitles.length, 0);
   const poster = m ? `<img class="poster" loading="lazy" alt="" src="${esc(posterUrl(m, g.title))}">` : `<div class="poster empty">?</div>`;
   el.innerHTML = `
@@ -216,7 +282,7 @@ function fileRow(it, g) {
   row.className = "file";
   const done = it.result?.status === "done";
   const code = fileLabel(it);
-  const newName = it.plan?.ok ? it.plan.target.split("/").pop() : "";
+  const newName = it.plan?.ok ? baseName(it.plan.target) : "";
   let body = `<div>${code ? `<span class="code">${esc(code)}</span>` : ""}${esc(newName || it.name)}</div>`;
   if (newName) body += `<div class="src">from ${esc(it.name)}</div>`;
   if (it.result) for (const w of it.result.warnings || []) body += `<div class="w">${esc(w)}</div>`;
@@ -254,7 +320,7 @@ $("#sort-btn").addEventListener("click", async () => {
       render();
     }
     toast(`${items.filter((i) => i.result?.status === "done").length} of ${items.length} sorted`);
-    if (state.cwd) browse(state.cwd);
+    refreshTree();
   } catch (e) { toast(e.message); }
   finally { btn.textContent = "Sort selected"; updateCount(); }
 });
@@ -355,7 +421,7 @@ async function openDetails(it) {
         ${eps ? `<div><h4>This file</h4><div class="eps">${eps}</div></div>` : ""}
         ${art.length ? `<div><h4>Artwork found</h4><div class="arts">${art.map(([k, u]) => `<figure><img alt="" loading="lazy" src="${esc(img(u))}">${esc(k)}</figure>`).join("")}</div></div>` : ""}
         ${ops ? `<div><h4>Files it will write</h4><ul class="oplist">${ops}</ul></div>` : `<div class="muted">${esc(d.plan_error || "")}</div>`}
-        ${(d.nfo || []).map((n) => `<details><summary>${esc(n.path.split("/").pop())}</summary><pre>${esc(n.text)}</pre></details>`).join("")}
+        ${(d.nfo || []).map((n) => `<details><summary>${esc(baseName(n.path))}</summary><pre>${esc(n.text)}</pre></details>`).join("")}
       </div>`;
   } catch (e) {
     body.innerHTML = `<div class="dlg"><button class="btn close" style="justify-self:end">Close</button><div>${esc(e.message)}</div></div>`;
@@ -372,7 +438,7 @@ async function loadHistory() {
   for (const e of rows) {
     const r = document.createElement("div");
     r.className = "hrow";
-    r.innerHTML = `<div><div class="t">${esc(e.title)}</div><div class="mono muted">${esc(libRel(e.target))}</div><div class="small muted">${new Date(e.time * 1000).toLocaleString()} · ${esc(e.mode)} · from ${esc(e.source.split("/").pop())}</div></div>
+    r.innerHTML = `<div><div class="t">${esc(e.title)}</div><div class="mono muted">${esc(libRel(e.target))}</div><div class="small muted">${new Date(e.time * 1000).toLocaleString()} · ${esc(e.mode)} · from ${esc(baseName(e.source))}</div></div>
       <div>${e.undone ? `<span class="muted small">Undone</span>` : `<button class="btn">Undo</button>`}</div>`;
     $("button", r)?.addEventListener("click", async () => {
       if (!confirm(`Put "${e.title}" back where it came from?`)) return;
@@ -415,7 +481,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
     else if (el.type === "password") { if (el.value) body[el.name] = el.value; }
     else body[el.name] = el.value;
   }
-  try { await api("PUT", "/api/config", body); $("#settings-msg").textContent = "Saved."; loadSettings(); browse(null); }
+  try { await api("PUT", "/api/config", body); $("#settings-msg").textContent = "Saved."; loadSettings(); state.cwd = null; refreshTree(); }
   catch (err) { $("#settings-msg").textContent = err.message; }
 });
 $("#password-form").addEventListener("submit", async (e) => {
@@ -437,5 +503,5 @@ function showHeader(c, sites) {
 }
 
 Promise.all([api("GET", "/api/config"), api("GET", "/api/sites")]).then(([c, s]) => { state.config = c; state.sites = s; showHeader(c, s); }).catch(() => {});
-browse(null);
+buildTree();
 }

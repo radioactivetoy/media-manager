@@ -211,10 +211,25 @@ def create_app(service: Service | None = None) -> FastAPI:
         if not path:
             srcs = svc.settings.source_dirs
             labels = ["Incoming" if len(srcs) == 1 else f"Incoming: {Path(d).name}" for d in srcs] + ["Movies library", "TV library"]
-            roots = [{"name": label, "path": str(p), "videos": None} for label, p in zip(labels, svc.roots()) if p.exists()]
+            roots = [{"name": label, "path": str(p), "videos": None, "has_dirs": True} for label, p in zip(labels, svc.roots())
+                     if p.exists()]
             return {"path": None, "parent": None, "dirs": roots, "videos": []}
         p = svc.check_path(path)
         out = browse(p)
+        # Breadcrumb from the configured root down to here, with friendly names for the roots.
+        srcs = svc.settings.source_dirs
+        labels = ["Incoming" if len(srcs) == 1 else f"Incoming: {Path(d).name}" for d in srcs] + ["Movies library", "TV library"]
+        named = dict(zip(svc.roots(), labels))
+        root = max((r for r in svc.roots() if p == r or p.is_relative_to(r)), key=lambda r: len(r.parts))
+        crumbs, cur = [], p
+        while True:
+            crumbs.append({"name": named.get(cur, cur.name), "path": str(cur)})
+            if cur == root:
+                break
+            cur = cur.parent
+        out["crumbs"] = crumbs[::-1]
+        out["name"] = crumbs[0]["name"]
+        out["total_videos"] = sum(d["videos"] for d in out["dirs"]) + len(out["videos"])
         if p in svc.roots():
             out["parent"] = None
         return out

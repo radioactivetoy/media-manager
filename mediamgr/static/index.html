@@ -24,33 +24,40 @@
 
   <main>
     <section class="page active" id="page-sort">
-      <div class="head">
-        <div>
-          <h1 id="folder-title">Incoming</h1>
-          <div class="crumbs" id="crumbs"></div>
+      <div class="sortgrid">
+        <nav class="treepane" aria-label="Folders">
+          <div class="treehead">Folders</div>
+          <ul class="tree" id="tree" role="tree"></ul>
+        </nav>
+        <div class="resultspane">
+          <div class="head">
+            <div>
+              <h1 id="folder-title">Pick a folder</h1>
+              <div class="crumbs" id="crumbs"></div>
+            </div>
+            <div class="scanbar">
+              <label class="switch" title="Also look inside every folder below this one"><input type="checkbox" id="recursive" checked> Include subfolders</label>
+              <button class="btn primary" id="scan-btn" disabled>Scan this folder</button>
+            </div>
+          </div>
+          <div class="notes" id="notes"></div>
+          <div id="results-area" hidden>
+            <div class="filters" id="filters">
+              <button class="filter active" data-f="all">All<span class="c" id="c-all"></span></button>
+              <button class="filter" data-f="ready">Ready<span class="c" id="c-ready"></span></button>
+              <button class="filter" data-f="check">Check<span class="c" id="c-check"></span></button>
+              <button class="filter" data-f="none">Not found<span class="c" id="c-none"></span></button>
+              <button class="filter" data-f="done">Sorted<span class="c" id="c-done"></span></button>
+              <span class="grow"></span>
+              <input id="search-filter" placeholder="Filter titles" aria-label="Filter titles">
+            </div>
+            <div class="wall" id="wall"></div>
+          </div>
+          <div class="empty-state" id="empty-state">
+            <h2>Pick a folder in the tree, then scan it</h2>
+            <p>Each video is recognised from its name and looked up on your metadata sites. You check the matches here; nothing moves until you press Sort.</p>
+          </div>
         </div>
-        <div class="scanbar">
-          <label class="switch" title="Also look inside every folder below this one"><input type="checkbox" id="recursive" checked> Include subfolders</label>
-          <button class="btn primary" id="scan-btn" disabled>Scan this folder</button>
-        </div>
-      </div>
-      <div class="folders" id="folders"></div>
-      <div class="notes" id="notes"></div>
-      <div id="results-area" hidden>
-        <div class="filters" id="filters">
-          <button class="filter active" data-f="all">All<span class="c" id="c-all"></span></button>
-          <button class="filter" data-f="ready">Ready<span class="c" id="c-ready"></span></button>
-          <button class="filter" data-f="check">Check<span class="c" id="c-check"></span></button>
-          <button class="filter" data-f="none">Not found<span class="c" id="c-none"></span></button>
-          <button class="filter" data-f="done">Sorted<span class="c" id="c-done"></span></button>
-          <span class="grow"></span>
-          <input id="search-filter" placeholder="Filter titles" aria-label="Filter titles">
-        </div>
-        <div class="wall" id="wall"></div>
-      </div>
-      <div class="empty-state" id="empty-state">
-        <h2>Choose a folder, then scan it</h2>
-        <p>Each video is recognised from its name and looked up on your metadata sites. You check the matches here; nothing moves until you press Sort.</p>
       </div>
     </section>
 
