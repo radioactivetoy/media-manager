@@ -1058,9 +1058,51 @@ async function loadHistory() {
 }
 
 /* ---------- library health ---------- */
-const health = { report: null, filter: "all", picked: new Set() };
+const health = { report: null, filter: "all", picked: new Set(), paths: new Set(), treeBuilt: false };
+async function healthTree() {
+  if (health.treeBuilt) return;
+  health.treeBuilt = true;
+  const roots = (await listing(null)).dirs.filter((d) => (d.kind === "movies" || d.kind === "tv") && !d.missing);
+  const ul = $("#health-tree"); ul.innerHTML = "";
+  for (const d of roots) ul.appendChild(healthNode(d));
+}
+function healthNode(d) {
+  const li = document.createElement("li");
+  const row = document.createElement("div");
+  row.className = "hnode";
+  row.innerHTML = `<button type="button" class="caret ${d.has_dirs === false ? "none" : ""}" aria-label="Show folders inside">${ICON_CARET}</button>
+    <label><input type="checkbox" value="${esc(d.path)}"> ${d.kind ? ICON_KIND[d.kind] : ICON_FOLDER} ${esc(d.name)}</label><span class="tcount">${d.videos ?? ""}</span>`;
+  li.appendChild(row);
+  const box = $("input", row);
+  box.checked = health.paths.has(d.path);
+  box.addEventListener("change", () => { if (box.checked) health.paths.add(d.path); else health.paths.delete(d.path); healthScope(); });
+  $(".caret", row).addEventListener("click", async () => {
+    const open = li.querySelector(":scope > ul");
+    if (open) { li.removeChild(open); $(".caret", row).classList.toggle("open", false); return; }
+    $(".caret", row).classList.toggle("open", true);
+    const data = await listing(d.path);
+    const ul = document.createElement("ul");
+    for (const c of data.dirs) if (c.videos) ul.appendChild(healthNode(c));
+    if (!ul.children.length) ul.innerHTML = `<li class="small muted" style="padding-left:28px">No folders with videos inside.</li>`;
+    li.appendChild(ul);
+    healthScope();
+  });
+  return li;
+}
+function healthScope() {
+  // A ticked folder covers everything inside it.
+  $$("#health-tree input").forEach((b) => {
+    const covered = [...health.paths].some((p) => b.value !== p && (b.value.startsWith(p + "/") || b.value.startsWith(p + "\\")));
+    b.disabled = covered; b.checked = covered || health.paths.has(b.value);
+  });
+  const n = health.paths.size;
+  $("#health-scope").textContent = n ? [...health.paths].map((p) => libRel(p)).join(", ") : "all your libraries";
+  $("#health-check").textContent = n ? `Check ${n} folder${n > 1 ? "s" : ""}` : "Check libraries";
+}
 const FIX_LABEL = { rename: "Rename", remove: "Remove" };
 async function loadHealth() {
+  if (!state.config) state.config = await api("GET", "/api/config");
+  healthTree();
   if (!health.report) health.report = await api("GET", "/api/health").catch(() => null);
   drawHealth();
 }
@@ -1072,7 +1114,7 @@ function drawHealth() {
     $("#health-filters").innerHTML = ""; list.innerHTML = ""; $("#health-bar").hidden = true;
     return;
   }
-  $("#health-status").textContent = `${r.videos} video${r.videos === 1 ? "" : "s"} in ${r.libraries.join(", ")}, checked ${ago(r.time)}${r.online ? " against the sites" : ""}.`;
+  $("#health-status").textContent = `${r.videos} video${r.videos === 1 ? "" : "s"} in ${r.libraries.join(", ")}, checked ${ago(r.time)}${r.online ? " against the sites" : ""}${r.paths?.length ? ` (only ${r.paths.map((p) => libRel(p)).join(", ")})` : ""}.`;
   $("#health-online").checked = !!r.online;
   const counts = {};
   for (const i of r.issues) counts[i.label] = (counts[i.label] || 0) + 1;
@@ -1108,9 +1150,9 @@ function healthBar() {
 }
 $("#health-check").addEventListener("click", async () => {
   const b = $("#health-check"); b.disabled = true; b.innerHTML = `<span class="spinner"></span> Checking`;
-  try { health.report = await api("POST", "/api/health/check", { naming: $("#health-naming").checked, online: $("#health-online").checked }); health.picked.clear(); drawHealth(); }
+  try { health.report = await api("POST", "/api/health/check", { naming: $("#health-naming").checked, online: $("#health-online").checked, paths: [...health.paths] }); health.picked.clear(); drawHealth(); }
   catch (e) { toast(e.message); }
-  b.disabled = false; b.textContent = "Check libraries";
+  b.disabled = false; healthScope();
 });
 $("#health-all").addEventListener("click", () => {
   (health.report?.issues || []).filter((i) => (i.fix === "rename" || i.fix === "remove") && (health.filter === "all" || i.label === health.filter)).forEach((i) => health.picked.add(i.id));
@@ -1122,7 +1164,7 @@ $("#health-repair").addEventListener("click", async () => {
   if (!confirm([ren && `Rename ${ren} video${ren > 1 ? "s" : ""} (with ${ren > 1 ? "their" : "its"} .nfo, pictures and subtitles) to your naming.`, rem && `Remove ${rem} leftover${rem > 1 ? "s" : ""} (kept in the config folder, so History can undo it).`].filter(Boolean).join("\n") + "\n\nGo ahead?")) return;
   const b = $("#health-repair"); b.disabled = true; b.innerHTML = `<span class="spinner"></span> Repairing`;
   try {
-    const out = await api("POST", "/api/health/repair", { ids: [...health.picked] });
+    const out = await api("POST", "/api/health/repair", { ids: [...health.picked], paths: health.report.paths || [], naming: $("#health-naming").checked });
     health.report = out.report; health.picked.clear(); drawHealth();
     toast(`${out.done.length} repaired` + (out.problems.length ? `. ${out.problems.join(" ")}` : ""));
     treeCache.clear(); folderResults.clear();

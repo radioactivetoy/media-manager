@@ -351,3 +351,9 @@ dialog.wide{width:min(900px,calc(100vw - 32px))}
 .rescan:hover,.trescan:hover{color:var(--accent);background:var(--surface2)}
 .trescan{display:none;margin:0;width:22px}
 .trow.scanned .trescan{display:inline-block}
+
+.health-pick{margin:4px auto 14px}.health-pick summary{cursor:pointer}
+.htree,.htree ul{list-style:none;margin:0;padding:0}.htree ul{padding-left:20px}
+.hnode{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:4px;padding:3px 0}
+.hnode label{display:flex;gap:6px;align-items:center;cursor:pointer;min-width:0}.hnode svg{flex:none;color:var(--muted)}
+.hnode .caret.open svg{transform:rotate(90deg)}.hnode .caret.none{visibility:hidden}

@@ -54,7 +54,10 @@ class Health:
         return [f for f in self.s.folder_list() if f["kind"] in ("movies", "tv") and Path(f["path"]).is_dir()]
 
     # ------------------------------------------------------------------ check
-    def check(self, names: list[str] | None = None, naming: bool = True, online: bool = False) -> dict:
+    def check(self, names: list[str] | None = None, naming: bool = True, online: bool = False,
+              paths: list[str] | None = None) -> dict:
+        """paths: only these folders (each inside a library); none = every library."""
+        chosen = [str(Path(p).resolve()) for p in paths or []]
         issues: list[dict] = []
         notes: list[str] = []
         counted = 0
@@ -62,9 +65,20 @@ class Health:
         for lib in self.libraries():
             if names and lib["name"] not in names:
                 continue
-            root = Path(lib["path"])
-            res = self.svc.scan_and_match(str(root), auto=False, recursive=True)
-            items = res["items"]
+            root = Path(lib["path"]).resolve()
+            if chosen:
+                targets = [Path(p) for p in chosen if Path(p).is_relative_to(root)]
+                targets = [t for t in targets if not any(t != o and t.is_relative_to(o) for o in targets)]
+                if not targets:
+                    continue
+            else:
+                targets = [root]
+            items, got = [], set()
+            for t in targets:
+                for it in self.svc.scan_and_match(str(t), auto=False, recursive=True)["items"]:
+                    if it["path"] not in got:
+                        got.add(it["path"])
+                        items.append(it)
             counted += len(items)
             seen = defaultdict(list)
             titles = {}
@@ -124,7 +138,8 @@ class Health:
                                    "detail": "Missing " + ", ".join(f"E{e:02d}" for e in gaps[:30])
                                    + (" and more" if len(gaps) > 30 else "") + f" (has up to E{max(eps):02d}).",
                                    "fix": None})
-            issues.extend(self._leftovers(root, lib))
+            for t in targets:
+                issues.extend(self._leftovers(t, lib))
         for name, sg in sagas_seen.items():
             today = time.strftime("%Y-%m-%d")
             missing = [p for p in sg["parts"] if p["released"] and p["released"] <= today
@@ -138,6 +153,7 @@ class Health:
             i["id"] = _id(i["type"], i["path"], i.get("detail", ""))
             i["label"] = TYPES[i["type"]]
         return {"time": time.time(), "videos": counted, "libraries": [l["name"] for l in self.libraries()],
+                "paths": chosen,
                 "online": online, "notes": sorted(set(notes)), "issues": issues}
 
     # ----------------------------------------------------------------- online
@@ -229,10 +245,11 @@ class Health:
         return [{**where, "type": "bad_name", "title": local["title"], "target": plan.target,
                  "detail": f"Would be {Path(plan.target).relative_to(lib['path'])}", "fix": "rename"}]
 
-    def _leftovers(self, root: Path, lib: dict) -> list[dict]:
+    def _leftovers(self, start: Path, lib: dict) -> list[dict]:
+        root = Path(lib["path"]).resolve()
         out = []
-        dirs = sorted((d for d in root.rglob("*") if d.is_dir()), key=lambda d: -len(d.parts))
-        for d in [root, *dirs]:
+        dirs = sorted((d for d in start.rglob("*") if d.is_dir()), key=lambda d: -len(d.parts))
+        for d in [start, *dirs]:
             files = [f for f in d.iterdir() if f.is_file()]
             videos = {f.stem for f in files if f.suffix.lower() in VIDEO_EXTS}
             if len(videos) == 1:  # a renamed video still owns the folder's one .nfo and its pictures
@@ -268,8 +285,8 @@ class Health:
         return out
 
     # ----------------------------------------------------------------- repair
-    def repair(self, ids: list[str]) -> dict:
-        report = self.check()
+    def repair(self, ids: list[str], paths: list[str] | None = None) -> dict:
+        report = self.check(paths=paths)
         chosen = [i for i in report["issues"] if i["id"] in set(ids) and i["fix"] in ("rename", "remove")]
         done, problems = [], []
         removed, entry_ops = [], []

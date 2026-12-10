@@ -174,7 +174,8 @@ Scene release notes (`.nfo` files that aren't XML) are ignored.
 
 ## Library health
 
-The **Health** page checks your Movies and TV shows folders when you press **Check libraries** (never on its own):
+The **Health** page checks your Movies and TV shows folders when you press **Check libraries** (never on its own).
+Open *What to check* to tick only some libraries or folders inside them (a ticked folder covers everything below it):
 
 | Finds | What you can do |
 |---|---|

@@ -99,6 +99,11 @@
     <section class="page" id="page-health">
       <h1>Library health</h1>
       <p class="muted">Looks through your Movies and TV shows folders for problems. It only runs when you press Check, and nothing changes until you press Repair; repairs go to History, so Undo puts things back.</p>
+      <details class="panel health-pick" id="health-pick">
+        <summary><b>What to check:</b> <span id="health-scope">all your libraries</span></summary>
+        <p class="small muted" style="margin:6px 0">Tick libraries or folders inside them; nothing ticked checks everything.</p>
+        <ul class="htree" id="health-tree"></ul>
+      </details>
       <div class="row" style="align-items:center">
         <button class="btn primary" type="button" id="health-check">Check libraries</button>
         <label class="check small"><input type="checkbox" id="health-naming" checked> Check names against your naming</label>

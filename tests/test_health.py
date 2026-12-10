@@ -92,3 +92,19 @@ def test_saga_folders_preset(service, media):
     out = service.execute([make_job(it, it["match"])], "copy")[0]
     nfo = media / "destination/Movies/The Matrix Collection/The Matrix (1999)/The Matrix (1999).nfo"
     assert out["status"] == "done" and "<set>" in nfo.read_text() and "The Matrix Collection" in nfo.read_text()
+
+
+
+def test_check_only_chosen_folders(service, media):
+    _sort_all(service, media)
+    movies = media / "destination/Movies"
+    (movies / "Empty").mkdir()
+    (movies / "Spirited Away (2001)/stray.en.srt").write_text("1")
+    only = str((movies / "Spirited Away (2001)").resolve())
+    r = service.health.check(paths=[only])
+    assert r["paths"] == [only] and r["videos"] == 1
+    assert [i["type"] for i in r["issues"]] == ["leftover"]  # the Empty folder elsewhere is not looked at
+    full = service.health.check()
+    assert any(i["type"] == "empty_folder" for i in full["issues"])
+    out = service.health.repair([r["issues"][0]["id"]], [only])
+    assert out["done"] and not (movies / "Spirited Away (2001)/stray.en.srt").exists()
