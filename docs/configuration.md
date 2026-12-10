@@ -38,6 +38,16 @@ over these variables.
 Keys entered in Settings are stored in `/config/settings.json` (readable only by the app's user) and shown
 masked as "set". They are never sent anywhere except to their own site.
 
+## Sorting settings
+
+Set in Settings > Sorting and kept in `settings.json` (besides the naming ones below):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `mode` | `move` | default action: `move`, `hardlink` or `copy` |
+| `min_video_mb` | 0 | smaller videos are left out of scans |
+| `cleanup_sources` | true | after a move, remove the download folder once only release junk is left in it (see the user guide, "Cleaning up download folders"); Undo restores it |
+
 ## Automatic sorting settings
 
 Set in Settings > Automatic sorting and kept in `settings.json`:

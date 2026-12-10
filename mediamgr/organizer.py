@@ -433,6 +433,13 @@ class Organizer:
                     return {"status": "error", "title": plan.title, "target": plan.target,
                             "warnings": warnings + [f"{e.strerror}: {op.src}"], "ops": done}
                 warnings.append(f"{op.kind} {dst.name}: {e.strerror}")
+        cleaned = []
+        if (not relocate and not refresh and mode == "move" and getattr(self.s, "cleanup_sources", True)
+                and any(d["kind"] == "video" and d["action"] == "moved" for d in done)):
+            from .cleanup import clean_source
+            cleaned = clean_source(src_video.parent, [Path(d).resolve() for d in self.s.dirs("unsorted")],
+                                   [Path(d).resolve() for d in self.s.dirs("movies") + self.s.dirs("tv")],
+                                   backup_dir, done, self._source_titles(plan, src_video))
         if relocate:
             clear_left(src_video.parent)
             if plan.job.get("kind") == "tv":
@@ -442,7 +449,20 @@ class Organizer:
                  "source": plan.job["path"], "target": plan.target, "ops": done}
         self._journal(entry)
         return {"status": "done", "id": entry["id"], "title": plan.title, "target": plan.target,
-                "warnings": warnings, "ops": done}
+                "warnings": warnings, "ops": done,
+                "notes": [f"Removed the emptied download folder {Path(c).name} (only leftovers were in it; Undo "
+                          f"brings it back)" for c in cleaned]}
+
+    @staticmethod
+    def _source_titles(plan: Plan, video: Path) -> list[str]:
+        """Names the download folder may carry: the site's title and the one in the file name."""
+        titles = [re.sub(r" \(\d{4}\)$| S\d+E.*$", "", plan.title)]
+        try:
+            from guessit import guessit
+            titles.append(str(guessit(video.name).get("title") or ""))
+        except Exception:  # noqa: BLE001 - a name guessit cannot read just gives one name less
+            pass
+        return [t for t in titles if t]
 
     # ----------------------------------------------------------------- history
     @property

@@ -118,6 +118,26 @@ and is in History.
 **Move** renames the file into the library. **Hardlink** keeps the original for seeding and adds a second name
 in the library at no extra space (only on the same disk; otherwise it copies). **Copy** leaves the original.
 
+### Cleaning up download folders
+
+After a **move**, the app removes the download folder the video came from once nothing of value is left in it,
+so `incoming` does not fill up with empty release folders. It is careful on purpose:
+
+- Only folders inside an Unsorted folder, never the Unsorted folder itself and never anything in a library.
+- Only the release folder of what was sorted (`The.Matrix.1999.1080p.BluRay-GRP` for The Matrix) and the usual
+  folders inside it (`Season 1`, `CD1`, `Subs`, `Sample`, `Screens`). A generic folder such as `complete`,
+  `Kids` or `Downloads` always stays, even if only leftovers are in it.
+- Only when every file left is known release junk: `.nfo`, `.txt`, `.sfv`, `.srr`, `.url`, `.exe`, `.par2`,
+  `.torrent` and similar, pictures under 5 MB, `Thumbs.db`/`.DS_Store`, and sample videos. Anything else keeps
+  the folder: another video, a subtitle that was not taken, a RAR set, a file still downloading (`.part`,
+  `.!qB`), or a file of your own.
+- A season pack goes with its last episode; until then the other episodes keep it.
+- Hardlink and copy leave the original video behind, so the folder stays.
+
+The files are not deleted outright: they go to `/config/backup` with the sort's History entry, and **Undo** puts
+the folder back as it was. The sort's result says which folder was removed. Turn it off in
+**Settings > Sorting** (`cleanup_sources`).
+
 ### Compressed releases (RAR, ZIP, 7z)
 
 A release that is still packed shows as a grey row with **Extract first**; it can't be ticked. Press **Extract**

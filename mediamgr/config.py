@@ -67,6 +67,7 @@ class Settings:
     torrent_path_map: str = ""  # client path=container path, when the client sees the downloads elsewhere
     torrent_mode: str = "hardlink"  # keeps seeding
     cache_days: int = 30  # forget scans and lookups not used for this many days (0 = keep until sorted or cleared)
+    cleanup_sources: bool = True  # after a move, remove the download folder once only release junk is left in it
     min_video_mb: int = 0  # ignore videos smaller than this (0 = keep all; samples are skipped by name anyway)
 
     def folder_list(self) -> list[dict]:

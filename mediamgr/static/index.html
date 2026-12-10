@@ -164,6 +164,7 @@
             <label class="field">Default action<select name="mode" id="f-mode"><option value="move">Move</option><option value="hardlink">Hardlink</option><option value="copy">Copy</option></select></label>
             <label class="field">Ignore videos smaller than (MB)<input name="min_video_mb" id="f-min" type="number" min="0"></label>
           </div>
+          <label class="check" title="Only release folders named after the title, inside an Unsorted folder, only after a move, and only when nothing but .nfo/.txt/.sfv files, small pictures and samples is left. Generic folders such as complete always stay. Undo puts the folder back."><input type="checkbox" name="cleanup_sources" id="f-cleanup"> After a move, remove the download folder once only leftovers (.nfo, .txt, samples, screenshots) remain</label>
           <label class="field">Naming preset<select name="naming_preset" id="f-preset"></select></label>
           <p class="muted small" id="preset-desc" style="margin:0"></p>
           <label class="field">Movie naming<input name="movie_template" id="f-mt" class="mono" spellcheck="false"></label>

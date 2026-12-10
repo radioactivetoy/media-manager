@@ -48,14 +48,17 @@ def test_end_to_end_sort_and_undo(service, media):
     assert any((lib / "Movies/The Matrix (1999)").glob("poster.*"))
     # The second Matrix copy is refused, not stacked next to the first.
     assert (media / "source/manual/the matrix.mp4").exists()
-    # Junk never moves.
-    assert (media / "source/complete/Blade.Runner.2049.2017.1080p.BluRay.x265-RARBG/RARBG_DO_NOT_MIRROR.exe").exists()
+    # Junk never goes to the library; a release folder left with only junk is cleared (Undo brings it back).
+    br = media / "source/complete/Blade.Runner.2049.2017.1080p.BluRay.x265-RARBG"
+    assert not any(lib.rglob("RARBG*")) and not br.exists()
+    assert (media / "source/complete/Thumbs.db").exists() and (media / "source/manual").is_dir()
     assert (media / "source/incomplete/Shogun.2024.S01E01.2160p.WEB.H265-SuccessfulCrab.mkv").exists()
 
     for entry in service.organizer.history():
         service.organizer.undo(entry["id"])
     assert (media / "source/complete/The.Matrix.1999.1080p.BluRay.x264-SPARKS/the.matrix.1999.1080p.bluray.x264-sparks.mkv").exists()
     assert (media / "source/complete/The.Matrix.1999.1080p.BluRay.x264-SPARKS/Subs/English.srt").exists()
+    assert (br / "RARBG_DO_NOT_MIRROR.exe").exists() and (br / "RARBG.txt").exists()
     leftovers = [p for p in lib.rglob("*") if p.is_file()]
     assert not leftovers, leftovers
 

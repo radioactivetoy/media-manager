@@ -43,6 +43,13 @@ install 7-Zip (Windows) or `unrar` (Linux/macOS) and restart the app. ZIP files 
 The app was stopped while that job ran. Everything it finished is in History (and can be undone); the rest of
 the files are still in their folder, so scan it and sort them again.
 
+## A download folder was not removed after sorting
+
+On purpose: something in it is not known release junk (another video, a subtitle that was not taken, a RAR
+set, a file still downloading or one of your own), the sort used hardlink or copy, or the folder is not named
+after the title (generic folders such as `complete` always stay). See "Cleaning up download folders" in the user
+guide. A folder that was removed comes back with **Undo** in History.
+
 ## Forgot the password
 
 `docker exec -it mediamgr mediamgr set-password <user>`

@@ -753,7 +753,7 @@ function fileRow(it, g) {
   const newName = it.plan?.ok ? baseName(it.plan.target) : "";
   let body = `<div>${code ? `<span class="code">${esc(code)}</span>` : ""}${esc(newName || it.name)}${g.items.length > 1 ? rescanBtn([it], "this file") : ""}${g.items.length > 1 && !groupBadges(g) ? mediaBadges(it) : ""}</div>`;
   if (newName) body += `<div class="src">from ${esc(it.name)}</div>`;
-  if (it.result) for (const w of it.result.warnings || []) body += `<div class="w">${esc(w)}</div>`;
+  if (it.result) { for (const w of it.result.warnings || []) body += `<div class="w">${esc(w)}</div>`; for (const n of it.result.notes || []) body += `<div class="src">${esc(n)}</div>`; }
   else if (it.plan && !it.plan.ok) body += `<div class="e">${esc(it.plan.error)}</div>`;
   else if (it.plan) for (const w of it.plan.warnings) body += `<div class="w">${esc(w)}</div>`;
   const right = it.result ? `<span class="st ${esc(it.result.status)}">${esc({ done: "Sorted", queued: "Waiting", running: "Sorting…", skipped: "Skipped", error: "Failed" }[it.result.status] || it.result.status)}</span>`
@@ -839,7 +839,8 @@ async function pollJobs() {
       items.forEach((it, i) => { if (!job.results[i]) it.result = null; });  // cancelled before its turn: back to normal
       folderResults.clear();  // other folders kept on screen may hold what was just sorted: the server knows best
       const c = job.counts;
-      toast(`${job.title}: ${c.done} of ${job.total} sorted${c.skipped ? `, ${c.skipped} skipped` : ""}${c.error ? `, ${c.error} failed` : ""}${job.state === "cancelled" ? " (cancelled)" : ""}`);
+      const cleaned = job.results.reduce((n, r) => n + (r?.notes || []).length, 0);
+      toast(`${job.title}: ${c.done} of ${job.total} sorted${c.skipped ? `, ${c.skipped} skipped` : ""}${c.error ? `, ${c.error} failed` : ""}${cleaned ? `, ${cleaned} emptied download folder${cleaned > 1 ? "s" : ""} removed` : ""}${job.state === "cancelled" ? " (cancelled)" : ""}`);
       refreshTree();
     }
   }
@@ -874,7 +875,7 @@ async function drawJobs(data) {
     if (d) {
       const res = document.createElement("div");
       res.className = "jres";
-      res.innerHTML = d.results.map((r) => !r ? "" : `<div><span class="st ${esc(r.status)}">${esc((j.kind === "extract" && r.status === "done" ? "Done" : { done: "Sorted", skipped: "Skipped", error: "Failed" }[r.status]) || r.status)}</span><span class="mono" title="${esc(r.target || r.source || "")}">${esc(r.title || baseName(r.source))}${r.target ? ` → ${esc(libRel(r.target))}` : ""}</span>${(r.warnings || []).map((w) => `<span class="w">${esc(w)}</span>`).join("")}</div>`).join("") || `<span class="muted">Nothing sorted yet.</span>`;
+      res.innerHTML = d.results.map((r) => !r ? "" : `<div><span class="st ${esc(r.status)}">${esc((j.kind === "extract" && r.status === "done" ? "Done" : { done: "Sorted", skipped: "Skipped", error: "Failed" }[r.status]) || r.status)}</span><span class="mono" title="${esc(r.target || r.source || "")}">${esc(r.title || baseName(r.source))}${r.target ? ` → ${esc(libRel(r.target))}` : ""}</span>${(r.warnings || []).map((w) => `<span class="w">${esc(w)}</span>`).join("")}${(r.notes || []).map((w) => `<span class="w muted">${esc(w)}</span>`).join("")}</div>`).join("") || `<span class="muted">Nothing sorted yet.</span>`;
       row.appendChild(res);
     }
     $(".jcancel", row)?.addEventListener("click", async () => { await api("POST", `/api/jobs/${j.id}/cancel`).catch((e) => toast(e.message)); pollJobs(); });
@@ -1344,7 +1345,7 @@ async function loadSettings() {
     $(sel).value = libs.some((f) => f.name === c[key]) ? c[key] : "";
   }
   fillLibraries();
-  langs = String(c.language || "en-US").split(",").map((x) => x.trim()).filter(Boolean); drawLangs(); $("#f-nfo").checked = c.write_nfo; $("#f-img").checked = c.download_images; $("#f-mi").checked = c.read_media_info !== false;
+  langs = String(c.language || "en-US").split(",").map((x) => x.trim()).filter(Boolean); drawLangs(); $("#f-nfo").checked = c.write_nfo; $("#f-img").checked = c.download_images; $("#f-mi").checked = c.read_media_info !== false; $("#f-cleanup").checked = c.cleanup_sources !== false;
   $("#f-mode").value = c.mode; $("#f-min").value = c.min_video_mb; $("#f-cache-days").value = c.cache_days ?? 30; $("#f-mt").value = c.movie_template; $("#f-et").value = c.episode_template;
   loadPresets().then(() => fillPresetSelect(c.naming_preset || ""));
   cacheStats();
