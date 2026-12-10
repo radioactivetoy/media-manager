@@ -18,13 +18,24 @@ datasets a move becomes copy plus delete, and hardlink falls back to copy.
 
 ## The image
 
-Every push to `main` builds the image with GitHub Actions (after the tests pass) and publishes it as
-`ghcr.io/radioactivetoy/media-manager:latest`, for Intel/AMD (amd64) and ARM (arm64) NAS boxes. A release tag
-`v1.2.3` also publishes `:1.2.3` and `:1.2`, and every build has a `:sha-abc1234` tag to pin an exact version.
-You don't need to build anything yourself; `build: .` in `docker-compose.yml` is still there if you want to.
+GitHub builds the image for you (GitHub Actions, after the tests pass) and keeps it in its container registry,
+`ghcr.io`, next to the code. It is public: any NAS can pull it without logging in. You can see every published
+version on the repository page under **Packages → media-manager**.
 
-If pulling asks for a login, the package is still private: on GitHub open the repository's **Packages** →
-**media-manager** → **Package settings** → **Change visibility** → Public (once).
+One image name works on Intel/AMD (amd64) and ARM 64-bit (arm64, e.g. Raspberry Pi 4/5, ARM Synology) boxes;
+Docker picks the right one by itself.
+
+| Tag | What it is | Use it when |
+|---|---|---|
+| `latest` | the newest build of `main` | you want every update |
+| `1` | the newest 1.x release | you want updates but no breaking changes |
+| `1.0` | the newest 1.0.x release (fixes only) | you want to stay on one version |
+| `1.0.0` | exactly that release | you want nothing to change |
+| `sha-abc1234` | one exact commit | testing, or going back to a known build |
+
+A release is made by pushing a git tag `vX.Y.Z` (after setting that version in `mediamgr/__init__.py` and
+`pyproject.toml`); the build checks they match. `build: .` in `docker-compose.yml` is still there if you would
+rather build the image yourself.
 
 ## Docker Compose (any NAS or Linux host)
 

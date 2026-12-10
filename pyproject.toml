@@ -1,6 +1,6 @@
 [project]
 name = "mediamgr"
-version = "0.1.0"
+version = "1.0.0"
 description = "Browse incoming media, match it against TV/movie metadata sites, and sort it into a clean library."
 requires-python = ">=3.11"
 dependencies = [

@@ -1,6 +1,6 @@
 # Tests the app, then builds the Docker image and publishes it to GitHub's container registry:
 #   ghcr.io/radioactivetoy/media-manager:latest   (every push to main)
-#   ghcr.io/radioactivetoy/media-manager:1.2.3    (a tag v1.2.3; also :1.2)
+#   ghcr.io/radioactivetoy/media-manager:1.2.3    (a git tag v1.2.3; also :1.2 and :1)
 #   ghcr.io/radioactivetoy/media-manager:sha-abc1234
 # Pull requests only build (no push), so a broken Dockerfile shows up before it is merged.
 name: Docker image
@@ -31,6 +31,11 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[test]"
       - run: pytest -q
+      - name: A release tag must match the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v=$(python -c "import mediamgr; print(mediamgr.__version__)")
+          test "v$v" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} but the app says $v: bump mediamgr/__init__.py and pyproject.toml"; exit 1; }
       - name: Check the page script parses
         run: node --check mediamgr/static/app.js
 
@@ -59,6 +64,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
             type=sha
             type=ref,event=pr
       - uses: docker/build-push-action@v6
