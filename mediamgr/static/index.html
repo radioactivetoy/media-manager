@@ -115,7 +115,8 @@
           <label class="field">Episode naming<input name="episode_template" id="f-et" class="mono"></label>
           <p class="muted small" style="margin:0">Movies: {title} {year} {edition}. Episodes: {show} {year} {season:02d} {episode} {episode_title}. A "/" makes a folder; the file extension is added for you.</p>
         </div>
-        <div class="row"><button class="btn primary" type="submit">Save settings</button><span id="settings-msg" class="muted"></span></div>
+        <div class="row"><button class="btn primary" type="submit">Save settings</button><button class="btn" type="button" id="check-keys" title="Save first, then check">Check keys</button><span id="settings-msg" class="muted"></span></div>
+        <div class="keycheck" id="check-result"></div>
       </form>
       <form id="password-form" class="panels" autocomplete="off">
         <div class="panel">

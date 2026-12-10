@@ -209,3 +209,6 @@ main{flex:1;min-height:0;display:flex}
   .dhead{grid-template-columns:84px minmax(0,1fr)}
   .dhead .poster{width:84px}
 }
+.keycheck{display:grid;gap:4px;font-size:14px}
+.keycheck .ok{color:var(--good)}.keycheck .bad{color:var(--bad)}
+.dbody .note{border-left-color:var(--warn)}

@@ -24,7 +24,12 @@ class FanartTV(HttpMixin):
         self._get = lru_cache(maxsize=512)(self._fetch)
 
     def _fetch(self, path):
-        return self._get_json(f"{API}{path}", params={"api_key": self.api_key}, allow_404=True) or {}
+        try:
+            return self._get_json(f"{API}{path}", params={"api_key": self.api_key}, allow_404=True) or {}
+        except Exception as e:
+            if "401" in str(e) or "rejected" in str(e):
+                raise type(e)("Fanart.tv rejected the API key. Check it in Settings.") from e
+            raise
 
     def movie_art(self, tmdb_id: str = "", imdb_id: str = "") -> dict:
         key = tmdb_id or imdb_id

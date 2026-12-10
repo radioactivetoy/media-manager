@@ -436,6 +436,7 @@ async function openDetails(it) {
         ${m.overview ? `<div>${esc(m.overview)}</div>` : `<div class="muted">This site has no plot summary.</div>`}
         <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
         ${eps ? `<div><h4>This file</h4><div class="eps">${eps}</div></div>` : ""}
+        ${d.art_note ? `<div class="note">${esc(d.art_note)}</div>` : ""}
         ${art.length ? `<div><h4>Artwork found</h4><div class="arts">${art.map(([k, u]) => `<figure><img alt="" loading="lazy" src="${esc(img(u))}">${esc(k)}</figure>`).join("")}</div></div>` : ""}
         ${ops ? `<div><h4>Files it will write</h4><ul class="oplist">${ops}</ul></div>` : `<div class="muted">${esc(d.plan_error || "")}</div>`}
         ${(d.nfo || []).map((n) => `<details><summary>${esc(baseName(n.path))}</summary><pre>${esc(n.text)}</pre></details>`).join("")}
@@ -500,6 +501,15 @@ $("#settings-form").addEventListener("submit", async (e) => {
   }
   try { await api("PUT", "/api/config", body); $("#settings-msg").textContent = "Saved."; loadSettings(); state.cwd = null; refreshTree(); }
   catch (err) { $("#settings-msg").textContent = err.message; }
+});
+$("#check-keys").addEventListener("click", async () => {
+  const box = $("#check-result");
+  box.innerHTML = `<span class="spinner"></span> Asking each site`;
+  try {
+    const r = await api("POST", "/api/check-keys");
+    const label = (k) => k === "fanart" ? "Fanart.tv" : siteLabel(k);
+    box.innerHTML = Object.entries(r).map(([k, v]) => `<div><b class="${v.ok ? "ok" : "bad"}">${v.ok ? "✓" : "✕"}</b> ${esc(label(k))}: ${esc(v.message)}</div>`).join("");
+  } catch (e) { box.textContent = e.message; }
 });
 $("#password-form").addEventListener("submit", async (e) => {
   e.preventDefault();

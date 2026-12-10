@@ -24,10 +24,11 @@ set MM_SOURCE_DIRS=%CD%\test-media\source
 set MM_MOVIES_DIR=%CD%\test-media\destination\Movies
 set MM_TV_DIR=%CD%\test-media\destination\TV Shows
 set MM_CONFIG_DIR=%CD%\test-media\config
-set MM_PROVIDER=fake
 set MM_FAKE_CATALOG=%CD%\test-media\catalog.json
 
 echo.
+echo Real sites are used once you add keys in Settings (TVmaze for TV needs none);
+echo the offline demo catalog fills in for anything without a site.
 echo Open http://localhost:8080 in your browser. The first visit asks you to create a login.
 echo Press Ctrl+C here to stop.
 echo To start again from an untouched library: run-demo.bat fresh

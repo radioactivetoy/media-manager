@@ -164,7 +164,11 @@ def create_app(service: Service | None = None) -> FastAPI:
             raise HTTPException(400, "not a poster address")
         data = _poster_cache.get(url)
         if data is None:
-            data = svc.providers.get(provider).image(url)
+            try:
+                data = svc.providers.get(provider).image(url)
+            except ProviderError:
+                # Unreachable image: a placeholder beats a broken picture (not cached, so it retries later).
+                return Response(placeholder_svg(title), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
             if len(_poster_cache) > 500:
                 _poster_cache.clear()
             _poster_cache[url] = data
@@ -244,6 +248,14 @@ def create_app(service: Service | None = None) -> FastAPI:
             raise HTTPException(400, "kind must be movie or tv")
         return [m.to_dict() for m in svc.providers.search(req.kind, req.query, req.year, req.site or None)]
 
+    @app.post("/api/check-keys")
+    def check_keys():
+        names = [n for n in ("tmdb", "tvdb", "tvmaze", "trakt", "omdb", "anilist") if svc.providers.configured(n)
+                 and (n not in ("tvmaze", "anilist") or True)]
+        out = {n: svc.providers.check(n) for n in names}
+        out["fanart"] = svc.providers.check("fanart")
+        return out
+
     @app.get("/api/sites")
     def api_sites():
         out = {"sites": svc.providers.sites(), "fanart": bool(svc.settings.fanart_api_key)}
@@ -265,7 +277,8 @@ def create_app(service: Service | None = None) -> FastAPI:
             meta = svc.providers.show(job["provider"], job["id"])
             p = svc.providers.get(job["provider"])
             episodes = [asdict(p.episode(meta.id, job.get("season") or 0, e)) for e in job.get("episodes") or []]
-        out = {"kind": job["kind"], "site": job["provider"], "meta": asdict(meta), "episodes": episodes}
+        out = {"kind": job["kind"], "site": job["provider"], "meta": asdict(meta), "episodes": episodes,
+               "art_note": svc.providers.art_status(job["kind"], meta)}
         try:
             plan = svc.organizer.plan(job)
             out["plan"] = plan.to_dict()

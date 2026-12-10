@@ -78,6 +78,8 @@ class Providers:
             for name in AUTO_ORDER[kind]:
                 if self.configured(name):
                     return name
+            if os.environ.get("MM_FAKE_CATALOG"):
+                return "fake"  # demo mode: offline catalog until a real key is added
             raise ProviderError("Movie lookups need a key for TMDB, TheTVDB, Trakt or OMDb. Add one in Settings.")
         if kind == "movie" and not SITES.get(choice, ("", True))[1]:
             raise ProviderError(f"{SITES[choice][0]} has no movies. Pick another movie site in Settings.")
@@ -109,6 +111,51 @@ class Providers:
             art.pop("poster", None), art.pop("fanart", None)
             m.extra_art = {**art, **m.extra_art}
         return m
+
+    def art_status(self, kind: str, meta) -> str | None:
+        """Plain-language reason when artwork is missing or limited, for the Details view."""
+        if meta.provider == "fake":
+            return ("The offline demo catalog has no real pictures, so placeholders are shown. Fanart.tv is not asked "
+                    "either. Pick a real site in Settings (TVmaze needs no key; TMDB is free) to get artwork.")
+        if not self.settings.fanart_api_key:
+            return None if meta.poster_url else f"{SITES[meta.provider][0]} has no poster for this title."
+        key_ids = (meta.tmdb_id or meta.imdb_id) if kind == "movie" else meta.tvdb_id
+        if not key_ids:
+            need = "a TMDB or IMDb id" if kind == "movie" else "a TheTVDB id"
+            return f"Fanart.tv needs {need}, and {SITES[meta.provider][0]} did not give one for this title."
+        try:
+            art = self.fanart.movie_art(meta.tmdb_id, meta.imdb_id) if kind == "movie" else self.fanart.show_art(meta.tvdb_id)
+        except ProviderError as e:
+            return f"Fanart.tv failed: {e}"
+        if not any(v for k, v in art.items() if k != "seasons") and not art.get("seasons"):
+            return "Fanart.tv has no artwork for this title."
+        return None
+
+    def check(self, site: str) -> dict:
+        """Try one cheap real request with the saved key."""
+        probes = {
+            "tmdb": lambda p: p.search_movie("The Matrix", 1999),
+            "tvdb": lambda p: p.search_tv("Breaking Bad"),
+            "tvmaze": lambda p: p.search_tv("Breaking Bad"),
+            "trakt": lambda p: p.search_tv("Breaking Bad"),
+            "omdb": lambda p: p.search_movie("The Matrix", 1999),
+            "anilist": lambda p: p.search_tv("Frieren"),
+        }
+        try:
+            if site == "fanart":
+                if not self.settings.fanart_api_key:
+                    return {"ok": False, "message": "no key saved"}
+                self.fanart._get.cache_clear()
+                art = self.fanart.show_art("81189")  # Breaking Bad
+                return {"ok": bool(art.get("poster") or art.get("fanart")), "message": "works" if art.get("poster") else "answered, but returned no images"}
+            if not self.configured(site):
+                return {"ok": False, "message": "no key saved"}
+            hits = probes[site](self.get(site))
+            return {"ok": bool(hits), "message": "works" if hits else "answered, but found nothing"}
+        except ProviderError as e:
+            return {"ok": False, "message": str(e)}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "message": f"{type(e).__name__}: {e}"}
 
     def show(self, site: str, id: str) -> ShowMeta:
         sh = copy.copy(self.get(site).show(id))

@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 
+from mediamgr.providers import ProviderError
 from mediamgr.web import create_app
 
 
@@ -49,3 +50,22 @@ def test_details_and_poster(service, media):
     assert c.get("/api/poster", params={"provider": "tmdb", "url": "http://169.254.169.254/x"}).status_code == 400
     sites = c.get("/api/sites").json()
     assert {s["id"] for s in sites["sites"]} >= {"tmdb", "tvdb", "tvmaze", "trakt", "omdb", "anilist"}
+
+
+def test_artwork_explained_and_demo_fallback(service, media, monkeypatch):
+    c = TestClient(create_app(service))
+    c.post("/api/auth/setup", json={"user": "u", "password": "password123"})
+    service.settings.fanart_api_key = "abc"
+    res = c.post("/api/scan", json={"path": str(media / "source/manual"), "recursive": False}).json()
+    it = next(i for i in res["items"] if i["name"] == "Spirited Away.mkv")
+    job = {"path": it["path"], "kind": "movie", "provider": "fake", "id": it["match"]["id"], "subtitles": [], "extras": []}
+    d = c.post("/api/details", json=job).json()
+    assert "offline demo catalog" in d["art_note"]
+    # Unreachable artwork gives a placeholder, not an error.
+    monkeypatch.setattr(service.providers.get("tvmaze"), "image", lambda url: (_ for _ in ()).throw(ProviderError("down")))
+    r = c.get("/api/poster", params={"provider": "tvmaze", "url": "https://static.tvmaze.com/x.jpg", "title": "X"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg")
+    # Demo mode: with no keys, movies fall back to the offline catalog and TV uses TVmaze.
+    service.settings.provider = "auto"
+    assert service.providers.choice("movie") == "fake"
+    assert service.providers.choice("tv") == "tvmaze"
