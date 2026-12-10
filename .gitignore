@@ -5,3 +5,4 @@ venv/
 .venv/
 test-media/
 config/
+.venv/
