@@ -73,6 +73,28 @@ def cmd_sort(args):
         print(f"! {a['folder']}: {a['note']}")
 
 
+def cmd_info(args):
+    from .mediainfo import probe
+    for path in args.paths:
+        info = probe(path)
+        if args.json:
+            print(json.dumps({path: info}, indent=2))
+            continue
+        print(path)
+        if info.get("error"):
+            print(f"  ! {info['error']}")
+            continue
+        v = info.get("video") or {}
+        mins = f"{info['duration'] // 60} min" if info.get("duration") else ""
+        print(f"  {info['container']}  {mins}  {info['size'] / 1e9:.2f} GB")
+        if v:
+            print(f"  video: {v['codec']} {v.get('width')}x{v.get('height')} {info.get('resolution', '')} {v.get('hdr', '')}".rstrip())
+        for a in info["audio"]:
+            print(f"  audio: {a['codec']} {a['channels']} {a['language']} {a['title']}".rstrip())
+        for s in info["subtitles"]:
+            print(f"  subtitle: {s['codec']} {s['language']} {'forced' if s['forced'] else ''} {s['title']}".rstrip())
+
+
 def cmd_history(args):
     for e in Service().organizer.history(args.limit):
         flag = " (undone)" if e.get("undone") else ""
@@ -117,6 +139,10 @@ def main(argv=None):
     p.add_argument("--min-confidence", type=float, default=0.8)
     p.add_argument("--no-recursive", action="store_true", help="only files directly in this folder")
     p.set_defaults(func=cmd_sort)
+    p = sub.add_parser("info", help="show resolution, codecs and audio/subtitle tracks of video files")
+    p.add_argument("paths", nargs="+")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_info)
     p = sub.add_parser("history", help="list past sorts")
     p.add_argument("--limit", type=int, default=50)
     p.set_defaults(func=cmd_history)

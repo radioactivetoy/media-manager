@@ -182,11 +182,53 @@ async function scan(path) {
     $("#toolbar2").hidden = !state.items.length;
     render();
     await preview(state.items.filter((it) => it.match));
+    loadMediaInfo(state.items);
   } catch (e) {
     $("#notes").innerHTML = `<div class="note bad">${esc(e.message)}</div>`;
   } finally {
     btn.disabled = false; btn.textContent = "Scan";
   }
+}
+
+/* ---------- video details read from the files ---------- */
+async function loadMediaInfo(items) {
+  if (state.config.read_media_info === false) return;
+  const scanId = state.items;
+  for (let i = 0; i < items.length; i += 20) {
+    const chunk = items.slice(i, i + 20).filter((x) => !x.media);
+    if (!chunk.length) continue;
+    try {
+      const res = await api("POST", "/api/mediainfo", { paths: chunk.map((x) => x.path) });
+      if (state.items !== scanId) return;  // a new scan started
+      chunk.forEach((x) => { x.media = res[x.path]; });
+      render();
+    } catch { return; }
+  }
+}
+function mediaBadges(it) {
+  const b = it.media?.badges;
+  return b?.length ? `<span class="mbadges">${b.map((x) => `<span class="mb">${esc(x)}</span>`).join("")}</span>` : "";
+}
+function groupBadges(g) {
+  // the same for every file of the title (e.g. a season pack): show once on the title row
+  const sets = g.items.map((i) => (i.media?.badges || []).join("|"));
+  return sets[0] && sets.every((s) => s === sets[0]) ? mediaBadges(g.items[0]) : "";
+}
+function fmtDuration(s) { return s ? (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : `${Math.round(s / 60)} min`) : ""; }
+function fmtSize(n) { return n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : (n / 1e6).toFixed(0) + " MB"; }
+function mediaSection(it) {
+  const m = it.media;
+  if (!m) return "";
+  if (m.error) return `<div><h4>Video file</h4><div class="muted small">${esc(m.error)}</div></div>`;
+  const v = m.video || {};
+  const rows = [
+    ["File", `${m.container || ""} · ${fmtSize(m.size)}${m.duration ? " · " + fmtDuration(m.duration) : ""}`],
+    v.codec ? ["Video", [v.codec, v.width && `${v.width}×${v.height}`, m.resolution, v.hdr, v.bit_depth && `${v.bit_depth}-bit`, v.fps && `${(+v.fps || 0).toFixed(3).replace(/\.?0+$/, "")} fps`].filter(Boolean).join(" · ")] : null,
+    ...m.audio.map((a, i) => [i ? "" : "Audio", [a.language && a.language.toUpperCase(), a.codec, a.channels, a.title, a.default && "default"].filter(Boolean).join(" · ")]),
+    ...m.subtitles.map((s, i) => [i ? "" : "Subtitles", [s.language && s.language.toUpperCase(), s.codec, s.forced && "forced", s.title].filter(Boolean).join(" · ") + " (inside the file)"]),
+    it.subtitles.length ? ["", `${it.subtitles.length} subtitle file${it.subtitles.length > 1 ? "s" : ""} next to the video`] : null,
+  ].filter(Boolean);
+  return `<div><h4>Video file</h4><dl class="facts">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>`;
 }
 
 function jobFor(it) {
@@ -203,7 +245,12 @@ async function preview(items) {
   for (let i = 0; i < items.length; i += 40) {
     const chunk = items.slice(i, i + 40);
     const plans = await api("POST", "/api/plan", { jobs: chunk.map(jobFor) });
-    plans.forEach((p, j) => { chunk[j].plan = p; });
+    plans.forEach((p, j) => {
+      const it = chunk[j];
+      it.plan = p;
+      // Sites without pictures (Trakt, OMDb...) get the poster found elsewhere (Fanart.tv, TMDB) or the user's pick.
+      if (p.ok && p.poster && it.match && it.match.poster_url !== p.poster) it.match = { ...it.match, poster_url: p.poster };
+    });
     render();
   }
 }
@@ -314,7 +361,7 @@ function card(g) {
       <div class="ct">
         <h3>${esc(g.title)} ${i.m?.year ? `<span class="y">${i.m.year}</span>` : ""}</h3>
         <div class="chips"><span class="chip">${i.isTv ? "TV show" : "Movie"}</span>${i.m ? `<span class="chip">${esc(siteLabel(i.m.provider))}</span>` : ""}${i.chip}</div>
-        <div class="chips muted">${esc(i.summary)}</div>
+        <div class="chips muted">${esc(i.summary)}${groupBadges(g)}</div>
         ${i.m?.overview ? `<p class="overview">${esc(i.m.overview)}</p>` : ""}
         ${i.dests.length ? `<div class="dest mono">→ ${esc(libRel(i.dests[0]))}${i.dests.length > 1 ? ` (+${i.dests.length - 1})` : ""}</div>` : ""}
         <div class="actions">${groupCheckbox(g, i, `Sort ${i.selectable.length > 1 ? "all " + i.selectable.length : "this"}`)}${actionBtns(g, i)}</div>
@@ -371,7 +418,7 @@ function renderList(wall, shown) {
       <span>${groupCheckbox(g, i)}</span>
       <span>${many ? `<button class="caret-btn" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} ${i.isTv ? "episodes" : "files"}">${ICON_CARET}</button>` : ""}</span>
       ${i.poster("lthumb")}
-      <span class="ltitle"><b>${esc(g.title)}</b>${i.m?.year ? ` <span class="y">${i.m.year}</span>` : ""}<span class="lsub">${i.isTv ? "TV show" : "Movie"} · ${esc(i.summary)}${!many ? ` · <span title="${esc(g.items[0].name)}">${esc(g.items[0].name)}</span>` : ""}</span></span>
+      <span class="ltitle"><b>${esc(g.title)}</b>${i.m?.year ? ` <span class="y">${i.m.year}</span>` : ""}<span class="lsub">${groupBadges(g)}${i.isTv ? "TV show" : "Movie"} · ${esc(i.summary)}${!many ? ` · <span title="${esc(g.items[0].name)}">${esc(g.items[0].name)}</span>` : ""}</span></span>
       <span class="lc-site muted small">${i.m ? esc(siteLabel(i.m.provider)) : ""}</span>
       <span>${i.chip}</span>
       <span class="lc-dest mono" title="${esc(dest)}">${esc(dest)}</span>
@@ -415,7 +462,7 @@ function fileRow(it, g) {
   const done = it.result?.status === "done";
   const code = fileLabel(it);
   const newName = it.plan?.ok ? baseName(it.plan.target) : "";
-  let body = `<div>${code ? `<span class="code">${esc(code)}</span>` : ""}${esc(newName || it.name)}</div>`;
+  let body = `<div>${code ? `<span class="code">${esc(code)}</span>` : ""}${esc(newName || it.name)}${g.items.length > 1 && !groupBadges(g) ? mediaBadges(it) : ""}</div>`;
   if (newName) body += `<div class="src">from ${esc(it.name)}</div>`;
   if (it.result) for (const w of it.result.warnings || []) body += `<div class="w">${esc(w)}</div>`;
   else if (it.plan && !it.plan.ok) body += `<div class="e">${esc(it.plan.error)}</div>`;
@@ -548,6 +595,8 @@ async function openDetails(it) {
     const job = jobFor(it);
     const [d, artOpts] = await Promise.all([api("POST", "/api/details", job),
       api("GET", `/api/artwork?kind=${encodeURIComponent(job.kind)}&provider=${encodeURIComponent(job.provider)}&id=${encodeURIComponent(job.id)}`).catch((e) => ({ options: {}, chosen: {}, failed: e.message }))]);
+    if (!it.media && state.config.read_media_info !== false)
+      it.media = (await api("POST", "/api/mediainfo", { paths: [it.path] }).catch(() => ({})))[it.path];
     const m = d.meta;
     const img = (url) => url ? `/api/poster?provider=${encodeURIComponent(d.site)}&url=${encodeURIComponent(url)}&title=${encodeURIComponent(m.title)}` : "";
     const facts = [
@@ -570,6 +619,7 @@ async function openDetails(it) {
         ${m.overview ? `<div>${esc(m.overview)}</div>` : `<div class="muted">This site has no plot summary.</div>`}
         <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
         ${eps ? `<div><h4>This file</h4><div class="eps">${eps}</div></div>` : ""}
+        ${mediaSection(it)}
         ${d.art_note ? `<div class="note">${esc(d.art_note)}</div>` : ""}
         ${art.length ? `<div><h4>Artwork <span class="muted">· click a picture to choose another</span></h4><div class="arts">${art.map(([k, u]) => {
           const n = (artOpts.options?.[k] || []).length;
@@ -692,7 +742,7 @@ async function loadSettings() {
   $("#f-fanart").placeholder = c.fanart_api_key ? "saved, leave empty to keep" : "not set";
   $("#f-source").value = c.source_dirs.join(", ");
   $("#f-movies").value = c.movies_dir; $("#f-tv").value = c.tv_dir;
-  $("#f-lang").value = c.language; $("#f-nfo").checked = c.write_nfo; $("#f-img").checked = c.download_images;
+  $("#f-lang").value = c.language; $("#f-nfo").checked = c.write_nfo; $("#f-img").checked = c.download_images; $("#f-mi").checked = c.read_media_info !== false;
   $("#f-mode").value = c.mode; $("#f-min").value = c.min_video_mb; $("#f-mt").value = c.movie_template; $("#f-et").value = c.episode_template;
   showHeader(c, sites);
 }

@@ -36,6 +36,7 @@ class Settings:
     language: str = "en-US"
     write_nfo: bool = True
     download_images: bool = True
+    read_media_info: bool = True  # read resolution, codecs and audio/subtitle tracks from the video files
     movie_template: str = "{title} ({year})/{title} ({year})"
     episode_template: str = "{show} ({year})/Season {season:02d}/{show} - S{season:02d}E{episode} - {episode_title}"
     min_video_mb: int = 0  # ignore videos smaller than this (0 = keep all; samples are skipped by name anyway)

@@ -8,6 +8,7 @@ dependencies = [
   "uvicorn[standard]>=0.29",
   "guessit>=3.8",
   "httpx>=0.27",
+  "pymediainfo>=7.0",  # wheels include the MediaInfo library (Linux x86/ARM, Windows, macOS)
 ]
 
 [project.optional-dependencies]

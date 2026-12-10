@@ -86,3 +86,13 @@ def test_trakt_match_gets_images_from_every_artwork_site(tmp_path):
     assert {o["source"] for o in res["options"]["poster"]} >= {"TMDB", "TVmaze", "Fanart.tv"}
     logo = res["options"]["clearlogo"][0]
     assert logo["auto"] and logo["source"] == "Fanart.tv"  # Fanart.tv filled it in automatically
+
+
+def test_list_poster_uses_small_versions(service, media):
+    from mediamgr.organizer import thumb_url
+    assert thumb_url("https://image.tmdb.org/t/p/original/a.jpg") == "https://image.tmdb.org/t/p/w342/a.jpg"
+    assert thumb_url("https://assets.fanart.tv/fanart/tv/1/tvposter/x.jpg") == "https://assets.fanart.tv/preview/tv/1/tvposter/x.jpg"
+    res = service.scan_and_match(str(media / "source/manual"), recursive=False)
+    it = next(i for i in res["items"] if i["name"] == "Spirited Away.mkv")
+    from mediamgr.matcher import make_job
+    assert service.plan([make_job(it, it["match"])])[0]["poster"].startswith("fake://")

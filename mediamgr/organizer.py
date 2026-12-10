@@ -57,6 +57,7 @@ class Plan:
     warnings: list[str] = field(default_factory=list)
     provider: str = ""
     duplicate: str | None = None  # the library already holds another copy of this movie/episode
+    poster: str | None = None  # the poster that will be used (any site, or the user's pick), small size
 
     @property
     def conflict(self) -> bool:
@@ -65,8 +66,19 @@ class Plan:
 
     def to_dict(self) -> dict:
         return {"source": self.job["path"], "title": self.title, "target": self.target, "conflict": self.conflict,
-                "duplicate": self.duplicate,
+                "duplicate": self.duplicate, "poster": self.poster,
                 "warnings": self.warnings, "ops": [o.to_dict() for o in self.ops]}
+
+
+def thumb_url(url: str | None) -> str | None:
+    """A smaller version of a poster for lists, where the site offers one."""
+    if not url:
+        return None
+    if "image.tmdb.org/t/p/original/" in url:
+        return url.replace("/t/p/original/", "/t/p/w342/")
+    if "assets.fanart.tv/fanart/" in url:
+        return url.replace("assets.fanart.tv/fanart/", "assets.fanart.tv/preview/")
+    return url
 
 
 def _same_file(a, b) -> bool:
@@ -140,7 +152,7 @@ class Organizer:
         if job.get("part"):
             dst = dst.with_name(f"{dst.stem} - part{job['part']}{dst.suffix}")
         folder = dst.parent
-        plan = Plan(job, f"{m.title} ({m.year})" if m.year else m.title, str(dst))
+        plan = Plan(job, f"{m.title} ({m.year})" if m.year else m.title, str(dst), poster=thumb_url(m.poster_url))
         if folder.is_dir():
             for other in folder.iterdir():
                 if (other.is_file() and other.suffix.lower() in VIDEO_EXTS and not _same_file(other, src)
@@ -186,7 +198,7 @@ class Organizer:
         dst = Path(self.s.tv_dir) / (rel + src.suffix.lower())
         show_root = Path(self.s.tv_dir) / rel.split("/")[0]
         plan = Plan(job, f"{show.title} S{season:02d}E{naming.episode_code(episodes)}" + (f" {ep_title}" if ep_title else ""),
-                    str(dst), warnings=warnings)
+                    str(dst), warnings=warnings, poster=thumb_url(show.poster_url))
         code = f"S{season:02d}E{episodes[0]:02d}"
         if dst.parent.is_dir():
             for other in dst.parent.iterdir():

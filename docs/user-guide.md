@@ -62,6 +62,14 @@ remembered for that title, so later episodes of the same show use it too, and th
 away. *Back to automatic* undoes the pick. Images already written to the library are not replaced; undo and sort
 again to change them.
 
+## Video details
+
+After a scan the app reads each video file itself (with MediaInfo, built in) and shows badges such as
+`2160p` `HEVC` `HDR10` `EAC3 Atmos 7.1` `EN/ES` on the title, or on each episode when they differ. **Details**
+lists everything: container, size, length, video codec, resolution, HDR, bit depth, frame rate, every audio track
+(language, codec, channels) and the subtitles inside the file. Turn it off in Settings (*Read video details*) if
+your NAS is slow; the CLI has `mediamgr info FILE`.
+
 ## Sort
 
 Tick what you want (per title or per file) and press **Sort selected**. For each video the app writes:

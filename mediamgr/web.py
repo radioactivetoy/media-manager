@@ -311,6 +311,18 @@ def create_app(service: Service | None = None) -> FastAPI:
             raise HTTPException(400, f"missing {e}")
         return {"chosen": chosen}
 
+    @app.post("/api/mediainfo")
+    def api_mediainfo(req: dict):
+        """Resolution, codecs, HDR and audio/subtitle tracks of each video, read from the file itself."""
+        from .mediainfo import probe
+        out = {}
+        for path in (req.get("paths") or [])[:100]:
+            try:
+                out[path] = probe(svc.check_path(path))
+            except (PermissionError, FileNotFoundError) as e:
+                out[path] = {"error": str(e)}
+        return out
+
     @app.post("/api/plan")
     def api_plan(req: JobsReq):
         return svc.plan(req.jobs)

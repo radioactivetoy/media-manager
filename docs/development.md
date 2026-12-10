@@ -45,6 +45,8 @@ makes playable clips with ffmpeg; `--clean` only deletes a tree it created itsel
 | `mediamgr/scanner.py` | finds videos, reads names with guessit, attaches subtitles and extras, flags RAR sets |
 | `mediamgr/matcher.py` | scores search results against the guessed title and year |
 | `mediamgr/providers/` | one module per site, all returning the same `Match`/`MovieMeta`/`ShowMeta`/`EpisodeMeta`; `__init__.py` picks sites and adds Fanart.tv art |
+| `mediamgr/mediainfo.py` | reads resolution, codecs and tracks from the files (pymediainfo, ffprobe fallback) |
+| `mediamgr/providers/local.py` | the Local files source: existing `.nfo` files and pictures |
 | `mediamgr/naming.py`, `nfo.py` | target paths from templates; Kodi `.nfo` files |
 | `mediamgr/organizer.py` | plans and executes moves/links/copies, artwork, history journal and undo |
 | `mediamgr/service.py` | glue used by both the web page and the CLI |

@@ -6,6 +6,7 @@ The same engine as the web page, for scripts and automation. In the container: `
 mediamgr serve [--host 0.0.0.0] [--port 8080]      run the web page (the container's default command)
 mediamgr scan PATH [--json] [--no-match] [--no-recursive]
 mediamgr sort PATH [--yes] [--mode move|hardlink|copy] [--min-confidence 0.8] [--no-recursive]
+mediamgr info FILE... [--json]                        resolution, codecs, audio/subtitle tracks
 mediamgr history [--limit 50]
 mediamgr undo ID
 mediamgr set-password USER [--password ...]
