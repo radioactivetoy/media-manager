@@ -190,8 +190,9 @@ class Providers:
             try:
                 n = add_all(label, fn())
                 sources.append({"id": sid, "label": label, "count": n, "note": "" if n else "no images for this title"})
-            except ProviderError as e:
-                sources.append({"id": sid, "label": label, "count": 0, "note": str(e), "error": True})
+            except Exception as e:  # noqa: BLE001  one site failing must not hide the others
+                msg = str(e) if isinstance(e, ProviderError) else f"{type(e).__name__}: {e}"
+                sources.append({"id": sid, "label": label, "count": 0, "note": msg, "error": True})
 
         def skip(sid, label, note):
             sources.append({"id": sid, "label": label, "count": 0, "note": note})

@@ -535,7 +535,7 @@ async function openDetails(it) {
   try {
     const job = jobFor(it);
     const [d, artOpts] = await Promise.all([api("POST", "/api/details", job),
-      api("GET", `/api/artwork?kind=${encodeURIComponent(job.kind)}&provider=${encodeURIComponent(job.provider)}&id=${encodeURIComponent(job.id)}`).catch(() => ({ options: {}, chosen: {} }))]);
+      api("GET", `/api/artwork?kind=${encodeURIComponent(job.kind)}&provider=${encodeURIComponent(job.provider)}&id=${encodeURIComponent(job.id)}`).catch((e) => ({ options: {}, chosen: {}, failed: e.message }))]);
     const m = d.meta;
     const img = (url) => url ? `/api/poster?provider=${encodeURIComponent(d.site)}&url=${encodeURIComponent(url)}&title=${encodeURIComponent(m.title)}` : "";
     const facts = [
@@ -561,7 +561,7 @@ async function openDetails(it) {
         ${d.art_note ? `<div class="note">${esc(d.art_note)}</div>` : ""}
         ${art.length ? `<div><h4>Artwork <span class="muted">· click a picture to choose another</span></h4><div class="arts">${art.map(([k, u]) => {
           const n = (artOpts.options?.[k] || []).length;
-          return `<figure data-type="${esc(k)}" class="${n > 1 ? "pickable" : ""}${artOpts.chosen?.[k] ? " chosen" : ""}">${u ? `<img alt="" loading="lazy" src="${esc(img(u))}">` : `<div class="noart">none</div>`}<figcaption>${esc(artLabel(k))}${n > 1 ? `<span class="n">${n} options</span>` : ""}${artOpts.chosen?.[k] ? `<span class="n">your pick</span>` : ""}</figcaption></figure>`;
+          return `<figure data-type="${esc(k)}" class="${n > 1 ? "pickable" : ""}${artOpts.chosen?.[k] ? " chosen" : ""}">${u ? `<img alt="" loading="lazy" src="${esc(img(u))}">` : `<div class="noart">none</div>`}<figcaption>${esc(artLabel(k))}${n ? `<span class="n">${n} option${n > 1 ? "s" : ""}</span>` : ""}${artOpts.chosen?.[k] ? `<span class="n">your pick</span>` : ""}</figcaption></figure>`;
         }).join("")}</div>${artSources(artOpts)}<div id="art-picker"></div></div>` : ""}
         ${ops ? `<div><h4>Files it will write</h4><ul class="oplist">${ops}</ul></div>` : `<div class="muted">${esc(d.plan_error || "")}</div>`}
         ${(d.nfo || []).map((n) => `<details><summary>${esc(baseName(n.path))}</summary><pre>${esc(n.text)}</pre></details>`).join("")}
@@ -575,6 +575,7 @@ async function openDetails(it) {
 
 function artSources(res) {
   const src = res.sources || [];
+  if (res.failed) return `<div class="art-sources"><span class="chip bad">Couldn't look for other images: ${esc(res.failed)}${/not found|404/i.test(res.failed) ? " (restart the app so it loads the update)" : ""}</span><button class="btn ghost art-refresh">Search again</button></div>`;
   if (!src.length) return "";
   return `<div class="art-sources"><span class="muted small">Looked on:</span>${src.map((s) => s.count
     ? `<span class="chip good" title="${esc(s.label)}">${esc(s.label)} · ${s.count}</span>`
