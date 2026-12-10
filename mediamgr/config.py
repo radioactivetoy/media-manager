@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -37,6 +38,8 @@ class Settings:
     write_nfo: bool = True
     download_images: bool = True
     read_media_info: bool = True  # read resolution, codecs and audio/subtitle tracks from the video files
+    naming_preset: str = "standard"  # which preset the two templates below came from ("" = edited by hand)
+    custom_presets: list[dict] = field(default_factory=list)  # [{id, name, movie, episode}] saved by the user
     movie_template: str = "{title} ({year})/{title} ({year})"
     episode_template: str = "{show} ({year})/Season {season:02d}/{show} - S{season:02d}E{episode} - {episode_title}"
     min_video_mb: int = 0  # ignore videos smaller than this (0 = keep all; samples are skipped by name anyway)
@@ -71,6 +74,24 @@ class Settings:
                 raise ValueError(f"unknown site {value!r}")
             if key == "mode" and value not in VALID_MODES:
                 raise ValueError(f"mode must be one of {VALID_MODES}")
+            if key in ("movie_template", "episode_template"):
+                from .naming import check_template
+                check_template("movie" if key == "movie_template" else "episode", value)
+            if key == "custom_presets":
+                from .naming import check_template
+                if not isinstance(value, list):
+                    raise ValueError("custom_presets must be a list")
+                clean = []
+                for p in value:
+                    name = str(p.get("name") or "").strip()
+                    if not name:
+                        raise ValueError("A preset needs a name.")
+                    check_template("movie", p.get("movie", "")), check_template("episode", p.get("episode", ""))
+                    clean.append({"id": str(p.get("id") or "custom-" + re.sub(r"\W+", "-", name.lower()).strip("-")),
+                                  "name": name, "movie": p["movie"], "episode": p["episode"]})
+                value = clean
+            if key == "language":
+                value = ",".join(x.strip() for x in str(value or "").split(",") if x.strip()) or "en-US"
             if key == "source_dirs" and isinstance(value, str):
                 value = _split(value)
             setattr(self, key, value)

@@ -112,6 +112,30 @@ class Organizer:
         self.s = settings
         self.providers = providers
 
+    # ---------------------------------------------------------------- naming
+    def templates(self, preset: str | None) -> tuple[str, str]:
+        """(movie, episode) templates of a built-in or saved preset; the Settings ones when none is given."""
+        if preset in naming.PRESETS:
+            p = naming.PRESETS[preset]
+            return p["movie"], p["episode"]
+        for p in self.s.custom_presets or []:
+            if p.get("id") == preset:
+                return p["movie"], p["episode"]
+        return self.s.movie_template, self.s.episode_template
+
+    def _media_fields(self, template: str, src: Path, warnings: list[str]) -> dict:
+        if not naming.uses_media(template):
+            return {}
+        from .mediainfo import probe
+        info = probe(src)
+        if info.get("error"):
+            warnings.append(f"Couldn't read the video for the quality part of the name: {info['error']}")
+            return {}
+        v, a = info.get("video") or {}, (info.get("audio") or [{}])
+        main = next((x for x in a if x.get("default")), a[0]) if a else {}
+        return {"resolution": info.get("resolution", ""), "vcodec": v.get("codec", ""), "hdr": v.get("hdr", ""),
+                "acodec": main.get("codec", ""), "channels": main.get("channels", "")}
+
     # ---------------------------------------------------------------- planning
     def plan(self, job: dict) -> Plan:
         src = Path(job["path"])
@@ -147,12 +171,21 @@ class Organizer:
 
     def _plan_movie(self, job, src: Path, provider) -> Plan:
         m = self.providers.movie(job["provider"], job["id"])
-        rel = naming.render(self.s.movie_template, title=m.title, year=m.year or "", edition=job.get("edition") or "")
+        template = self.templates(job.get("preset"))[0]
+        warnings: list[str] = []
+        fields = naming.with_extras("movie", {"title": m.title, "year": m.year or "", "edition": job.get("edition") or "",
+                                              "tmdb": m.tmdb_id, "imdb": m.imdb_id, **self._media_fields(template, src, warnings)})
+        try:
+            rel = naming.render(template, **fields)
+        except (KeyError, ValueError, IndexError) as e:
+            raise PlanError(f"The movie naming doesn't work: {e}. Fix it in Settings.") from None
         dst = Path(self.s.movies_dir) / (rel + src.suffix.lower())
         if job.get("part"):
             dst = dst.with_name(f"{dst.stem} - part{job['part']}{dst.suffix}")
         folder = dst.parent
-        plan = Plan(job, f"{m.title} ({m.year})" if m.year else m.title, str(dst), poster=thumb_url(m.poster_url))
+        plan = Plan(job, f"{m.title} ({m.year})" if m.year else m.title, str(dst), poster=thumb_url(m.poster_url),
+                    warnings=warnings)
+        flat = folder == Path(self.s.movies_dir)  # no movie folder: pictures are named after the file
         if folder.is_dir():
             for other in folder.iterdir():
                 if (other.is_file() and other.suffix.lower() in VIDEO_EXTS and not _same_file(other, src)
@@ -171,7 +204,8 @@ class Organizer:
         if self.s.download_images:
             for kind, url in (("poster", m.poster_url), ("fanart", m.fanart_url), *m.extra_art.items()):
                 if url:
-                    plan.ops.append(Op("image", str(folder / kind), url=url, shared=True))
+                    plan.ops.append(Op("image", str(folder / (f"{dst.stem}-{kind}" if flat else kind)), url=url,
+                                       shared=not flat))
         if not m.year:
             plan.warnings.append("The site has no release year for this movie.")
         return plan
@@ -194,9 +228,20 @@ class Organizer:
             warnings.append(f"{provider.name} has no data for some of S{season:02d}E{naming.episode_code(episodes)}; "
                             "check the numbering (anime absolute numbers often need a season).")
         ep_title = " & ".join(dict.fromkeys(x.title for x in metas if x.title))
-        rel = naming.episode_path(self.s.episode_template, show.title, show.year, season, episodes, ep_title)
+        template = self.templates(job.get("preset"))[1]
+        fields = naming.with_extras("episode", {
+            "show": show.title, "year": show.year or "", "season": season, "episode": naming.episode_code(episodes),
+            "episode_title": ep_title or "", "tmdb": show.tmdb_id, "tvdb": show.tvdb_id, "imdb": show.imdb_id,
+            **self._media_fields(template, src, warnings)})
+        try:
+            rel = naming.render(template, **fields)
+        except (KeyError, ValueError, IndexError) as e:
+            raise PlanError(f"The episode naming doesn't work: {e}. Fix it in Settings.") from None
         dst = Path(self.s.tv_dir) / (rel + src.suffix.lower())
-        show_root = Path(self.s.tv_dir) / rel.split("/")[0]
+        # The show's folder is the first folder named after the show (A to Z presets put a letter folder above it).
+        segs = template.split("/")[:-1]
+        idx = next((i for i, seg in enumerate(segs) if "{show" in seg), None)
+        show_root = Path(self.s.tv_dir) / naming.render("/".join(segs[:idx + 1]), **fields) if idx is not None else dst.parent
         plan = Plan(job, f"{show.title} S{season:02d}E{naming.episode_code(episodes)}" + (f" {ep_title}" if ep_title else ""),
                     str(dst), warnings=warnings, poster=thumb_url(show.poster_url))
         code = f"S{season:02d}E{episodes[0]:02d}"

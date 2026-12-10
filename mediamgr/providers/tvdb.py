@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from functools import lru_cache
 
-from .base import art_item, EpisodeMeta, Match, MovieMeta, Provider, ProviderError, ShowMeta, year_of
+from .base import art_item, lang_list, EpisodeMeta, Match, MovieMeta, Provider, ProviderError, ShowMeta, year_of
 from .http import HttpMixin
 
 API = "https://api4.thetvdb.com/v4"
@@ -38,8 +38,11 @@ class TVDBProvider(HttpMixin, Provider):
         if not api_key:
             raise ProviderError("tvdb: no API key configured (add it in Settings)")
         self.api_key, self.pin = api_key, pin
-        self.lang3 = {"en": "eng", "es": "spa", "fr": "fra", "de": "deu", "it": "ita", "pt": "por", "nl": "nld",
-                      "ja": "jpn"}.get(language[:2], "eng")
+        three = {"en": "eng", "es": "spa", "fr": "fra", "de": "deu", "it": "ita", "pt": "por", "nl": "nld", "ja": "jpn",
+                 "ca": "cat", "ko": "kor", "zh": "zho", "ru": "rus", "pl": "pol", "sv": "swe", "da": "dan", "no": "nor",
+                 "fi": "fin", "tr": "tur", "el": "ell", "he": "heb", "ar": "ara", "hu": "hun", "cs": "ces", "ro": "ron"}
+        self.langs3 = list(dict.fromkeys(three.get(x[:2], "eng") for x in lang_list(language)))
+        self.lang3 = self.langs3[0]
         self._http = None
         self._token, self._token_time = None, 0.0
         self.movie = lru_cache(maxsize=256)(self._movie)
@@ -66,10 +69,10 @@ class TVDBProvider(HttpMixin, Provider):
         return (data or {}).get("data")
 
     def _name(self, d) -> str:
-        tr = (d.get("translations") or {}).get("nameTranslations") or []
-        for t in tr:
-            if t.get("language") == self.lang3 and t.get("name"):
-                return t["name"]
+        tr = {t.get("language"): t.get("name") for t in (d.get("translations") or {}).get("nameTranslations") or []}
+        for lang in self.langs3:
+            if tr.get(lang):
+                return tr[lang]
         return d.get("name", "")
 
     def _search(self, query, kind, year):

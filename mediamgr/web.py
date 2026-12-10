@@ -311,6 +311,26 @@ def create_app(service: Service | None = None) -> FastAPI:
             raise HTTPException(400, f"missing {e}")
         return {"chosen": chosen}
 
+    @app.get("/api/presets")
+    def api_presets():
+        from . import naming
+        builtin = [{"id": k, **v} for k, v in naming.PRESETS.items()]
+        return {"builtin": builtin, "custom": svc.settings.custom_presets, "fields": naming.FIELDS,
+                "active": svc.settings.naming_preset}
+
+    @app.post("/api/naming/preview")
+    def api_naming_preview(req: dict):
+        """What the two sample titles would be called with these templates (or why the template is broken)."""
+        from . import naming
+        out = {}
+        for kind, key in (("movie", "movie_template"), ("episode", "episode_template")):
+            try:
+                rel = naming.check_template(kind, req.get(key, ""))
+                out[kind] = {"ok": True, "path": ("Movies/" if kind == "movie" else "TV/") + rel + ".mkv"}
+            except ValueError as e:
+                out[kind] = {"ok": False, "error": str(e)}
+        return out
+
     @app.post("/api/mediainfo")
     def api_mediainfo(req: dict):
         """Resolution, codecs, HDR and audio/subtitle tracks of each video, read from the file itself."""

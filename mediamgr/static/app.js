@@ -190,6 +190,102 @@ async function scan(path) {
   }
 }
 
+/* ---------- languages, in order of preference ---------- */
+const LANGUAGES = {
+  "en-US": "English (US)", "en-GB": "English (UK)", "es-ES": "Español (España)", "es-MX": "Español (Latinoamérica)",
+  "ca-ES": "Català", "fr-FR": "Français", "de-DE": "Deutsch", "it-IT": "Italiano", "pt-PT": "Português (Portugal)",
+  "pt-BR": "Português (Brasil)", "nl-NL": "Nederlands", "sv-SE": "Svenska", "da-DK": "Dansk", "no-NO": "Norsk",
+  "fi-FI": "Suomi", "pl-PL": "Polski", "cs-CZ": "Čeština", "hu-HU": "Magyar", "ro-RO": "Română", "el-GR": "Ελληνικά",
+  "tr-TR": "Türkçe", "ru-RU": "Русский", "he-IL": "עברית", "ar-SA": "العربية", "ja-JP": "日本語", "ko-KR": "한국어",
+  "zh-CN": "中文 (简体)", "zh-TW": "中文 (繁體)",
+};
+let langs = [];
+function drawLangs() {
+  $("#f-lang").value = langs.join(",");
+  $("#lang-list").innerHTML = langs.map((l, i) => `<li data-i="${i}"><span>${esc(LANGUAGES[l] || l)} <span class="muted small">${esc(l)}</span></span>
+    <button type="button" class="btn ghost up" ${i ? "" : "disabled"} aria-label="Move up">↑</button>
+    <button type="button" class="btn ghost down" ${i < langs.length - 1 ? "" : "disabled"} aria-label="Move down">↓</button>
+    <button type="button" class="btn ghost rm" ${langs.length > 1 ? "" : "disabled"} aria-label="Remove">✕</button></li>`).join("");
+  $("#lang-add").innerHTML = `<option value="">Add a language…</option>` + Object.entries(LANGUAGES).filter(([k]) => !langs.includes(k))
+    .map(([k, v]) => `<option value="${k}">${esc(v)} (${k})</option>`).join("");
+  $$("#lang-list li").forEach((li) => {
+    const i = +li.dataset.i;
+    $(".up", li).addEventListener("click", () => { [langs[i - 1], langs[i]] = [langs[i], langs[i - 1]]; drawLangs(); });
+    $(".down", li).addEventListener("click", () => { [langs[i + 1], langs[i]] = [langs[i], langs[i + 1]]; drawLangs(); });
+    $(".rm", li).addEventListener("click", () => { langs.splice(i, 1); drawLangs(); });
+  });
+}
+$("#lang-add").addEventListener("change", (e) => { if (e.target.value) { langs.push(e.target.value); drawLangs(); } });
+
+/* ---------- naming presets ---------- */
+async function loadPresets() {
+  state.presets = await api("GET", "/api/presets");
+  const P = state.presets, opt = (p, sel) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`;
+  const lay = $("#layout"), cur = lay.value;
+  const activeName = [...P.builtin, ...P.custom].find((p) => p.id === P.active)?.name || "your Settings";
+  lay.innerHTML = `<option value="">Naming: ${esc(activeName)}</option><optgroup label="Presets">${P.builtin.map((p) => opt(p, cur)).join("")}</optgroup>`
+    + (P.custom.length ? `<optgroup label="My presets">${P.custom.map((p) => opt(p, cur)).join("")}</optgroup>` : "");
+  fillPresetSelect(P.active);
+}
+function fillPresetSelect(sel) {
+  const P = state.presets, opt = (p) => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`;
+  $("#f-preset").innerHTML = `<optgroup label="Presets">${P.builtin.map(opt).join("")}</optgroup>`
+    + (P.custom.length ? `<optgroup label="My presets">${P.custom.map(opt).join("")}</optgroup>` : "")
+    + `<option value="" ${sel ? "" : "selected"}>Edited by hand</option>`;
+  presetChosen(false);
+}
+const findPreset = (id) => [...(state.presets?.builtin || []), ...(state.presets?.custom || [])].find((p) => p.id === id);
+function presetChosen(fill) {
+  const p = findPreset($("#f-preset").value);
+  if (p && fill) { $("#f-mt").value = p.movie; $("#f-et").value = p.episode; }
+  $("#preset-desc").textContent = p?.description || (p ? "Your own preset." : "Your own naming. Save it as a preset to reuse it.");
+  $("#delete-preset").hidden = !state.presets?.custom.some((c) => c.id === $("#f-preset").value);
+  namingPreview();
+}
+let previewTimer;
+function namingPreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    const r = await api("POST", "/api/naming/preview", { movie_template: $("#f-mt").value, episode_template: $("#f-et").value }).catch(() => null);
+    if (!r) return;
+    $("#naming-preview").innerHTML = ["movie", "episode"].map((k) => r[k].ok
+      ? `<div class="mono">${esc(r[k].path)}</div>` : `<div class="bad">${esc(r[k].error)}</div>`).join("");
+  }, 250);
+}
+$("#f-preset").addEventListener("change", () => presetChosen(true));
+["#f-mt", "#f-et"].forEach((s) => $(s).addEventListener("input", () => {
+  const p = findPreset($("#f-preset").value);
+  if (p && (p.movie !== $("#f-mt").value || p.episode !== $("#f-et").value)) $("#f-preset").value = "";
+  presetChosen(false);
+}));
+$("#save-preset").addEventListener("click", async () => {
+  const name = prompt("Name for this preset", "")?.trim();
+  if (!name) return;
+  const custom = [...state.presets.custom.filter((c) => c.name !== name), { name, movie: $("#f-mt").value, episode: $("#f-et").value }];
+  try {
+    await api("PUT", "/api/config", { custom_presets: custom });
+    await loadPresets();
+    const saved = state.presets.custom.find((c) => c.name === name);
+    fillPresetSelect(saved.id);
+    toast(`Saved "${name}". Press Save settings to make it the default.`);
+  } catch (e) { toast(e.message); }
+});
+$("#delete-preset").addEventListener("click", async () => {
+  const id = $("#f-preset").value, p = findPreset(id);
+  if (!p || !confirm(`Delete the preset "${p.name}"?`)) return;
+  try {
+    await api("PUT", "/api/config", { custom_presets: state.presets.custom.filter((c) => c.id !== id) });
+    await loadPresets();
+    fillPresetSelect("");
+  } catch (e) { toast(e.message); }
+});
+$("#layout").addEventListener("change", () => {
+  const items = state.items.filter((x) => x.match && x.result?.status !== "done");
+  items.forEach((x) => (x.plan = null));
+  render();
+  preview(items);
+});
+
 /* ---------- video details read from the files ---------- */
 async function loadMediaInfo(items) {
   if (state.config.read_media_info === false) return;
@@ -237,7 +333,8 @@ function jobFor(it) {
     path: it.path, kind: it.match.kind, provider: it.match.provider, id: it.match.id,
     season: it.overrides.season ?? g.season, episodes: it.overrides.episodes ?? g.episodes,
     air_date: g.air_date, part: g.part, edition: g.edition, subtitles: it.subtitles, extras: it.extras,
-    refresh: !!it.in_library,  // already in the library: overwrite its .nfo and pictures (undo restores them)
+    refresh: !!it.in_library,
+    preset: $("#layout").value || undefined,  // already in the library: overwrite its .nfo and pictures (undo restores them)
   };
 }
 
@@ -732,7 +829,7 @@ async function loadSettings() {
   const opt = (kind, cur) => `<option value="auto">Automatic</option>` + sites.sites.filter((s) => s[kind] && s.search !== false).map((s) => `<option value="${s.id}" ${s.id === cur ? "selected" : ""}>${esc(s.label)}${s.ready ? "" : " (needs key)"}</option>`).join("");
   $("#f-movie-site").innerHTML = opt("movies", c.movie_provider);
   $("#f-tv-site").innerHTML = opt("tv", c.tv_provider);
-  $("#site-keys").innerHTML = sites.sites.filter((s) => s.id !== "fake").map((s) => {
+  $("#site-keys").innerHTML = sites.sites.filter((s) => s.id !== "fake" && s.id !== "local").map((s) => {
     const cover = [s.movies && "movies", s.tv && "TV"].filter(Boolean).join(" and ");
     const field = KEY_FIELDS[s.id];
     const input = field ? `<input type="password" name="${field}" id="f-${field}" placeholder="${c[field] ? "saved, leave empty to keep" : "not set"}">` : `<span class="muted small">No key needed</span>`;
@@ -742,8 +839,9 @@ async function loadSettings() {
   $("#f-fanart").placeholder = c.fanart_api_key ? "saved, leave empty to keep" : "not set";
   $("#f-source").value = c.source_dirs.join(", ");
   $("#f-movies").value = c.movies_dir; $("#f-tv").value = c.tv_dir;
-  $("#f-lang").value = c.language; $("#f-nfo").checked = c.write_nfo; $("#f-img").checked = c.download_images; $("#f-mi").checked = c.read_media_info !== false;
+  langs = String(c.language || "en-US").split(",").map((x) => x.trim()).filter(Boolean); drawLangs(); $("#f-nfo").checked = c.write_nfo; $("#f-img").checked = c.download_images; $("#f-mi").checked = c.read_media_info !== false;
   $("#f-mode").value = c.mode; $("#f-min").value = c.min_video_mb; $("#f-mt").value = c.movie_template; $("#f-et").value = c.episode_template;
+  loadPresets().then(() => fillPresetSelect(c.naming_preset || ""));
   showHeader(c, sites);
 }
 $("#settings-form").addEventListener("submit", async (e) => {
@@ -786,6 +884,6 @@ function showHeader(c, sites) {
   $("#account-note").textContent = c.auth_disabled ? "Sign-in is turned off (MM_AUTH_DISABLED)." : `Signed in as ${c.user}.`;
 }
 
-Promise.all([api("GET", "/api/config"), api("GET", "/api/sites")]).then(([c, s]) => { state.config = c; state.sites = s; showHeader(c, s); }).catch(() => {});
+Promise.all([api("GET", "/api/config"), api("GET", "/api/sites")]).then(([c, s]) => { state.config = c; state.sites = s; showHeader(c, s); loadPresets(); }).catch(() => {});
 buildTree();
 }

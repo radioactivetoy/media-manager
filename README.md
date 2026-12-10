@@ -109,7 +109,7 @@ hardlinks work, so a torrent can keep seeding the original while the library get
 | `MM_MOVIE_PROVIDER` / `MM_TV_PROVIDER` | `auto` | site for movies / TV: `tmdb`, `tvdb`, `tvmaze` (TV), `trakt`, `omdb`, `anilist` |
 | `MM_PROVIDER` | `auto` | force one site for both (`fake` = offline demo catalog) |
 | `TMDB_API_KEY`, `TVDB_API_KEY`, `TVDB_PIN`, `TRAKT_CLIENT_ID`, `OMDB_API_KEY`, `FANART_API_KEY` | | site keys (can also be entered in Settings) |
-| `MM_LANGUAGE` | `en-US` | language for titles and plots (TMDB) |
+| `MM_LANGUAGE` | `en-US` | languages for titles, plots and artwork, best first, e.g. `es-ES,en-US` |
 | `MM_AUTH_USER` / `MM_AUTH_PASSWORD` | | manage the login from the environment |
 | `MM_AUTH_DISABLED` | | `1` turns the login off |
 | `UMASK` | `002` | permissions of created files |

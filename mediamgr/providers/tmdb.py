@@ -3,10 +3,14 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from .base import art_item, EpisodeMeta, Match, MovieMeta, Provider, ProviderError, ShowMeta, year_of
+from .base import art_item, lang_list, EpisodeMeta, Match, MovieMeta, Provider, ProviderError, ShowMeta, year_of
 from .http import HttpMixin
 
+import re
+
 API = "https://api.themoviedb.org/3"
+# What TMDB returns when an episode has no title in that language: "Episode 3", "Episodio 3", "Épisode 3"...
+GENERIC_EP = re.compile(r"^(episode|episodio|épisode|episódio|folge|aflevering|odcinek|avsnitt|afsnit|jakso|bölüm|эпизод|серия)\s*\d+$", re.I)
 IMG = "https://image.tmdb.org/t/p/"
 
 
@@ -21,7 +25,8 @@ class TMDBProvider(HttpMixin, Provider):
         if not api_key:
             raise ProviderError("tmdb: no API key configured (set TMDB_API_KEY or add it in Settings)")
         self.api_key = api_key
-        self.language = language
+        self.languages = lang_list(language)  # in order of preference; later ones fill gaps
+        self.language = self.languages[0]
         self._http = None
         self.movie = lru_cache(maxsize=256)(self._movie)
         self.show = lru_cache(maxsize=256)(self._show)
@@ -58,8 +63,20 @@ class TMDBProvider(HttpMixin, Provider):
             for r in data.get("results", [])[:10]
         ]
 
+    def _fill(self, path, d, keys, **params):
+        """Missing text in your first language (TMDB leaves it empty) is taken from the next languages."""
+        for lang in self.languages[1:]:
+            missing = [k for k in keys if not d.get(k) or GENERIC_EP.match(str(d.get(k)))]
+            if not missing:
+                break
+            alt = self._get(path, allow_404=True, language=lang, **params) or {}
+            for k in missing:
+                if alt.get(k) and not GENERIC_EP.match(str(alt[k])):
+                    d[k] = alt[k]
+        return d
+
     def _movie(self, id):
-        d = self._get(f"/movie/{id}")
+        d = self._fill(f"/movie/{id}", self._get(f"/movie/{id}"), ("overview", "tagline"))
         return MovieMeta(
             provider="tmdb", id=str(d["id"]), title=d.get("title", ""), year=year_of(d.get("release_date")),
             original_title=d.get("original_title", ""), overview=d.get("overview", ""), tagline=d.get("tagline", ""),
@@ -71,7 +88,7 @@ class TMDBProvider(HttpMixin, Provider):
         )
 
     def _show(self, id):
-        d = self._get(f"/tv/{id}", append_to_response="external_ids")
+        d = self._fill(f"/tv/{id}", self._get(f"/tv/{id}", append_to_response="external_ids"), ("overview",))
         ext = d.get("external_ids") or {}
         return ShowMeta(
             provider="tmdb", id=str(d["id"]), title=d.get("name", ""), year=year_of(d.get("first_air_date")),
@@ -84,13 +101,13 @@ class TMDBProvider(HttpMixin, Provider):
         )
 
     def art_options(self, kind, id):
-        lang = self.language[:2]
+        langs = list(dict.fromkeys(x[:2] for x in self.languages))
         d = self._get(f"/{'movie' if kind == 'movie' else 'tv'}/{id}/images", allow_404=True,
-                      language=None, include_image_language=f"{lang},en,null") or {}
+                      language=None, include_image_language=",".join([*langs, "en", "null"])) or {}
         def items(key, thumb, textless_first=False):
-            def rank(i):  # posters and logos: your language, then textless; backgrounds: textless first
+            def rank(i):  # posters and logos: your languages in order, then textless; backgrounds: textless first
                 code = i.get("iso_639_1")
-                order = (None, lang) if textless_first else (lang, None)
+                order = (None, *langs) if textless_first else (*langs, None)
                 return (order.index(code) if code in order else 2, -(i.get("vote_average") or 0))
             rows = sorted(d.get(key) or [], key=rank)
             return [art_item(_img(i["file_path"]), _img(i["file_path"], thumb), i.get("iso_639_1") or "",
@@ -99,9 +116,11 @@ class TMDBProvider(HttpMixin, Provider):
                                   "clearlogo": items("logos", "w300")}.items() if v}
 
     def _episode(self, show_id, season, episode):
-        d = self._get(f"/tv/{show_id}/season/{season}/episode/{episode}", allow_404=True)
+        path = f"/tv/{show_id}/season/{season}/episode/{episode}"
+        d = self._get(path, allow_404=True)
         if not d:
             return EpisodeMeta(season=season, episode=episode)
+        d = self._fill(path, d, ("name", "overview"))
         return EpisodeMeta(
             season=season, episode=episode, title=d.get("name", ""), overview=d.get("overview", ""),
             aired=d.get("air_date") or "", rating=d.get("vote_average"), still_url=_img(d.get("still_path")),

@@ -109,6 +109,7 @@ metadata and artwork it created (and folders left empty).
 
 ## Settings
 
-Folders, default action, the site for movies and for TV, the site keys, language, `.nfo` and artwork on/off,
+Folders, default action, the site for movies and for TV, the site keys, your languages in order of
+preference (when a site has no plot, episode title or picture in the first one, the next is used), `.nfo` and artwork on/off,
 naming templates and the smallest video size to consider. **Check keys** tests every key you entered and says
 in plain words which ones work. The password can be changed at the bottom. See [Configuration](configuration.md).

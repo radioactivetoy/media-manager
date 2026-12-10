@@ -9,9 +9,17 @@ from .http import HttpMixin
 API = "https://webservice.fanart.tv/v3"
 
 
-def _best(items, lang="en"):
-    items = [i for i in items or [] if i.get("url")]
-    items.sort(key=lambda i: (i.get("lang") not in (lang, "00", ""), -int(i.get("likes") or 0)))
+def _rank(langs):
+    """Your languages in order, then textless ('00'), then the rest; most liked first within each."""
+    def key(i):
+        lang = i.get("lang") or "00"
+        pos = langs.index(lang) if lang in langs else (len(langs) if lang == "00" else len(langs) + 1)
+        return (pos, -int(i.get("likes") or 0))
+    return key
+
+
+def _best(items, langs=("en",)):
+    items = sorted((i for i in items or [] if i.get("url")), key=_rank(list(langs)))
     return items[0]["url"] if items else None
 
 
@@ -29,7 +37,9 @@ class FanartTV(HttpMixin):
     name = "fanart"
 
     def __init__(self, api_key: str, language: str = "en-US"):
-        self.api_key, self.lang = api_key, language[:2]
+        from .base import lang_list
+        self.api_key = api_key
+        self.lang = list(dict.fromkeys(x[:2] for x in lang_list(language)))  # in order of preference
         self._http = None
         self._get = lru_cache(maxsize=512)(self._fetch)
 
@@ -62,12 +72,12 @@ class FanartTV(HttpMixin):
         out: dict[str, list[dict]] = {}
         for t, names in (MOVIE_TYPES if kind == "movie" else SHOW_TYPES).items():
             rows = [i for n in names for i in d.get(n) or [] if i.get("url")]
-            rows.sort(key=lambda i: (i.get("lang") not in (self.lang, "00", ""), -int(i.get("likes") or 0)))
+            rows.sort(key=_rank(self.lang))
             if rows:
                 out[t] = [{"url": i["url"], "thumb": _preview(i["url"]), "lang": i.get("lang") or "",
                            "likes": int(i.get("likes") or 0)} for i in rows]
         if kind == "tv":
-            for sp in sorted(d.get("seasonposter") or [], key=lambda i: (i.get("lang") not in (self.lang, "00", ""), -int(i.get("likes") or 0))):
+            for sp in sorted(d.get("seasonposter") or [], key=_rank(self.lang)):
                 try:
                     n = int(sp.get("season"))
                 except (TypeError, ValueError):

@@ -119,5 +119,11 @@ class Provider:
         return {}
 
 
+def lang_list(language: str) -> list[str]:
+    """'es-ES, en-US' -> ['es-ES', 'en-US']: the languages to use, best first."""
+    out = [x.strip() for x in (language or "").split(",") if x.strip()]
+    return out or ["en-US"]
+
+
 def art_item(url, thumb=None, lang="", likes=0) -> dict:
     return {"url": url, "thumb": thumb or url, "lang": lang or "", "likes": likes or 0}

@@ -58,6 +58,7 @@
           <button class="btn ghost" id="expand-all">Expand all</button>
           <div class="sortctl">
             <span class="count" id="sel-count">0 selected</span>
+            <select id="layout" aria-label="Naming preset for this sort" title="Naming preset for this sort"></select>
             <select id="mode" aria-label="How to sort">
               <option value="move">Move</option>
               <option value="hardlink">Hardlink</option>
@@ -107,7 +108,11 @@
             <div><div class="nm">Fanart.tv</div><div class="cov">extra artwork for any site: logos, clear art, banners</div><a href="https://fanart.tv/get-an-api-key/" target="_blank" rel="noopener">Get a key</a></div>
             <input type="password" name="fanart_api_key" id="f-fanart" placeholder="not set">
           </div>
-          <label class="field">Language <small>for titles and plots where the site supports it</small><input name="language" id="f-lang" placeholder="en-US" style="max-width:160px"></label>
+          <div class="field">Languages <small>in order of preference, for titles, plots and artwork. When a site has nothing in the first one, the next is used.</small>
+            <ol class="langs" id="lang-list"></ol>
+            <select id="lang-add" aria-label="Add a language" style="max-width:260px"></select>
+            <input type="hidden" name="language" id="f-lang">
+          </div>
           <label class="check"><input type="checkbox" name="write_nfo" id="f-nfo"> Write .nfo files (Kodi, Jellyfin, Emby)</label>
           <label class="check"><input type="checkbox" name="download_images" id="f-img"> Download posters and artwork</label>
           <label class="check"><input type="checkbox" name="read_media_info" id="f-mi"> Read video details (resolution, codecs, audio and subtitle tracks)</label>
@@ -118,9 +123,18 @@
             <label class="field">Default action<select name="mode" id="f-mode"><option value="move">Move</option><option value="hardlink">Hardlink</option><option value="copy">Copy</option></select></label>
             <label class="field">Ignore videos smaller than (MB)<input name="min_video_mb" id="f-min" type="number" min="0"></label>
           </div>
-          <label class="field">Movie naming<input name="movie_template" id="f-mt" class="mono"></label>
-          <label class="field">Episode naming<input name="episode_template" id="f-et" class="mono"></label>
-          <p class="muted small" style="margin:0">Movies: {title} {year} {edition}. Episodes: {show} {year} {season:02d} {episode} {episode_title}. A "/" makes a folder; the file extension is added for you.</p>
+          <label class="field">Naming preset<select name="naming_preset" id="f-preset"></select></label>
+          <p class="muted small" id="preset-desc" style="margin:0"></p>
+          <label class="field">Movie naming<input name="movie_template" id="f-mt" class="mono" spellcheck="false"></label>
+          <label class="field">Episode naming<input name="episode_template" id="f-et" class="mono" spellcheck="false"></label>
+          <div class="naming-preview" id="naming-preview"></div>
+          <div class="row"><button type="button" class="btn" id="save-preset">Save as my preset</button><button type="button" class="btn ghost" id="delete-preset" hidden>Delete this preset</button></div>
+          <details class="small muted"><summary>Fields you can use</summary>
+            <p>Movies: {title} {year} {edition} {first} {tmdb} {imdb} {plex_id} {jellyfin_id}.<br>
+            Episodes: {show} {year} {season:02d} {episode} {episode_title} {first} {tmdb} {tvdb} {imdb} {plex_id} {jellyfin_id}.<br>
+            Both, read from the video: {quality} (e.g. 2160p HEVC HDR10) {resolution} {vcodec} {hdr} {acodec} {channels}.<br>
+            {first} is the first letter without The/A/An. {plex_id} gives {tmdb-603}, {jellyfin_id} gives [tmdbid-603] (TheTVDB for shows).
+            A "/" makes a folder; the extension is added for you; empty fields and their brackets disappear.</p></details>
         </div>
         <div class="row"><button class="btn primary" type="submit">Save settings</button><button class="btn" type="button" id="check-keys" title="Save first, then check">Check keys</button><span id="settings-msg" class="muted"></span></div>
         <div class="keycheck" id="check-result"></div>

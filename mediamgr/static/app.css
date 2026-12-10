@@ -298,3 +298,14 @@ main{flex:1;min-height:0;display:flex}
 .file .mbadges{margin-left:8px}
 .mb{font-size:10.5px;font-weight:700;letter-spacing:.02em;padding:0 5px;border-radius:4px;border:1px solid var(--line);color:var(--muted);line-height:16px;white-space:nowrap}
 .ltitle .lsub .mbadges{margin-right:6px}
+/* naming presets */
+.naming-preview{display:grid;gap:4px;padding:10px 12px;border-radius:9px;background:var(--surface2);font-size:13px}
+.naming-preview:empty{display:none}
+.naming-preview .bad{color:var(--bad)}
+#layout{max-width:220px}
+/* language preference list */
+.langs{margin:6px 0 8px;padding-left:22px;display:grid;gap:4px;max-width:420px}
+.langs li{padding:2px 0}
+.langs li>*{vertical-align:middle}
+.langs li>span{display:inline-block;min-width:220px}
+.langs .btn.ghost{padding:2px 7px;font-size:13px}

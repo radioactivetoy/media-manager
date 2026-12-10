@@ -26,13 +26,31 @@ Settings come from three places, later ones winning:
 | `TRAKT_CLIENT_ID` | | Trakt app Client ID |
 | `OMDB_API_KEY` | | OMDb key |
 | `FANART_API_KEY` | | Fanart.tv personal or project key |
-| `MM_LANGUAGE` | `en-US` | language for titles, plots and artwork where the site supports it |
+| `MM_LANGUAGE` | `en-US` | languages for titles, plots and artwork, best first, e.g. `es-ES,en-US` |
 | `MM_AUTH_USER`, `MM_AUTH_PASSWORD` | | set the login from the environment instead of the first-run page |
 | `MM_AUTH_DISABLED` | | `1` turns login off (only behind a proxy that does its own login) |
 | `UMASK` | `002` | permissions of files the app creates (`002`: group-writable) |
 
 Keys entered in Settings are stored in `/config/settings.json` (readable only by the app's user) and shown
 masked as "set". They are never sent anywhere except to their own site.
+
+## Naming presets
+
+Settings → Sorting → **Naming preset** fills in the two templates below. Built in:
+
+| Preset | Movie | Episode |
+|---|---|---|
+| Plex, Jellyfin, Emby, Kodi (standard) | `The Matrix (1999)/The Matrix (1999).mkv` | `Severance (2022)/Season 01/Severance - S01E01 - Good News About Hell.mkv` |
+| Plex with IDs | `The Matrix (1999) {tmdb-603}/The Matrix (1999).mkv` | `Severance (2022) {tvdb-371980}/Season 01/...` |
+| Jellyfin / Emby with IDs | `The Matrix (1999) [tmdbid-603]/...` | `Severance (2022) [tvdbid-371980]/Season 01/...` |
+| Quality in the file name | `The Matrix (1999)/The Matrix (1999) - 1080p HEVC.mkv` | `... - Good News About Hell - 2160p HEVC Dolby Vision.mkv` |
+| Year folders for movies | `1999/The Matrix (1999)/The Matrix (1999).mkv` | standard |
+| A to Z folders | `M/The Matrix (1999)/...` | `S/Severance (2022)/Season 01/...` |
+| Flat | `The Matrix (1999).mkv` (pictures named `The Matrix (1999)-poster.jpg`) | `Severance/Severance - S01E01 - ....mkv` |
+
+Edit the templates to make your own; the box under them shows the result for two sample titles as you type.
+**Save as my preset** keeps it under *My presets*; **Save settings** makes the selected one the default. On the Sort
+page, the naming menu next to Move/Copy picks a preset for one sort without changing the default.
 
 ## Naming templates
 
@@ -43,8 +61,11 @@ Templates are paths relative to the library, without the extension. Default:
 | Movie | `{title} ({year})/{title} ({year})` | `The Matrix (1999)/The Matrix (1999).mkv` |
 | Episode | `{show} ({year})/Season {season:02d}/{show} - S{season:02d}E{episode} - {episode_title}` | `Severance (2022)/Season 01/Severance - S01E01 - Good News About Hell.mkv` |
 
-Fields: movies `{title}`, `{year}`; episodes `{show}`, `{year}` (first-aired year), `{season}`, `{episode}`
-(already zero-padded; multi-episode files give `01-E02`), `{episode_title}`. Python format specs such as
+Fields: movies `{title}`, `{year}`, `{edition}`; episodes `{show}`, `{year}` (first-aired year), `{season}`,
+`{episode}` (already zero-padded; multi-episode files give `01-E02`), `{episode_title}`. Both: `{first}` (first
+letter, ignoring The/A/An), `{tmdb}`, `{imdb}`, `{tvdb}` (episodes), `{plex_id}` (`{tmdb-603}`, TheTVDB for shows),
+`{jellyfin_id}` (`[tmdbid-603]`), and from the video itself `{quality}` (`2160p HEVC HDR10`), `{resolution}`,
+`{vcodec}`, `{hdr}`, `{acodec}`, `{channels}`. Empty fields disappear with their brackets. Python format specs such as
 `{season:02d}` work. Titles are made safe for Windows and SMB shares: `:` becomes ` -`, `/` becomes `-`, and `<>"\|?*` are removed. A movie
 split into parts gets ` - part1`, ` - part2`; extras go to `featurettes/`, `trailers/` and so on.
 
