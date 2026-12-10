@@ -44,6 +44,10 @@ kept in `/config/ignored.json`.
 
 ## Filters and views
 
+The search box above the results filters titles and file names as you type. Press `/` to jump to it and Esc
+to clear it.
+
+
 The bar above the results has:
 
 - **Filters:** All, Ready (good match), Check (unsure match), Not found, Sorted. The box next to them filters by
@@ -106,8 +110,21 @@ Tick what you want (per title or per file) and press **Sort selected**. For each
 Nothing is overwritten. If the library already has that file, or another copy of the same movie or episode in
 the same batch, it is skipped with a warning.
 
+The sort runs in the background on the server: the files show **Waiting** and then **Sorted** as it goes, and
+you can keep working, scan other folders or close the page. Follow it, or cancel it, in the **Jobs** tab (a badge
+on the tab counts jobs still running). Cancel stops after the file in hand; what was already sorted stays sorted
+and is in History.
+
 **Move** renames the file into the library. **Hardlink** keeps the original for seeding and adds a second name
 in the library at no extra space (only on the same disk; otherwise it copies). **Copy** leaves the original.
+
+### Compressed releases (RAR, ZIP, 7z)
+
+A release that is still packed shows as a grey row with **Extract first**; it can't be ticked. Press **Extract**
+to unpack it next to the archive (in the background, as a job), and the folder is scanned again so the video
+appears. The archive itself is kept, because a torrent may still be seeding it, and nothing is overwritten.
+The Docker image includes `unrar` (every RAR version and multi-part set) and 7-Zip (ZIP, 7z). Running from
+source on a PC, install 7-Zip (Windows) or unrar (Linux/macOS); ZIP files work without either.
 
 ### Sort preview (dry run)
 

@@ -16,6 +16,7 @@
   </div>
   <nav class="tabs" aria-label="Sections">
     <button class="nav active" data-page="sort">Sort</button>
+    <button class="nav" data-page="jobs">Jobs<span class="nbadge" id="jobs-badge" hidden></span></button>
     <button class="nav" data-page="history">History</button>
     <button class="nav" data-page="health">Health</button>
     <button class="nav" data-page="settings">Settings</button>
@@ -52,7 +53,6 @@
             <button class="filter" data-f="done">Sorted<span class="c" id="c-done"></span></button>
             <button class="filter" data-f="ignored" title="Files and folders you set aside: not scanned or shown until you return them">Ignored<span class="c" id="c-ignored"></span></button>
           </div>
-          <input id="search-filter" type="search" placeholder="Filter titles  /" aria-label="Filter titles (shortcut: /)">
           <div class="views" role="group" aria-label="View">
             <button class="vbtn" data-v="list" title="List: one row per title, episodes fold out"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>List</button>
             <button class="vbtn" data-v="details" title="Details: plot, destination and every file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="6" height="8" rx="1"/><path d="M12 5h9M12 9h9M3 16h18M3 20h18"/></svg>Details</button>
@@ -73,6 +73,7 @@
           </div>
         </div>
         <div class="scroll-area">
+          <div class="searchbar" id="searchbar" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="search-filter" type="search" placeholder="Search titles and file names" aria-label="Search titles and file names (shortcut: /)"><kbd>/</kbd></div>
           <div class="notes" id="notes"></div>
           <div id="results-area" hidden><div id="wall"></div></div>
           <div class="empty-state" id="empty-state">
@@ -81,6 +82,13 @@
           </div>
         </div>
       </div>
+    </section>
+
+    <section class="page" id="page-jobs">
+      <h1>Jobs</h1>
+      <p class="muted">Sorts run here in the background, one after another, so you can keep working or close the page. Cancel stops after the file in hand; what was already sorted stays sorted and is in History.</p>
+      <div class="row jobs-head"><span class="small muted" id="jobs-status"></span><button class="btn ghost" type="button" id="jobs-clear">Clear finished</button></div>
+      <div class="list" id="jobs-list"></div>
     </section>
 
     <section class="page" id="page-history">

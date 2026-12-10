@@ -107,6 +107,7 @@ class SearchReq(BaseModel):
 class JobsReq(BaseModel):
     jobs: list[dict]
     mode: str | None = None
+    title: str | None = None
 
 
 def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
@@ -239,7 +240,10 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
 
     @app.get("/api/config")
     def get_config(request: Request):
+        from .extract import find_tool
+        tool = find_tool()
         return {**svc.settings.public(), "version": __version__, "user": getattr(request.state, "user", None),
+                "extract_tool": tool[0] if tool else None,
                 "auth_disabled": auth.disabled}
 
     @app.put("/api/config")
@@ -454,6 +458,44 @@ def create_app(service: Service | None = None, worker: bool = False) -> FastAPI:
     @app.post("/api/execute")
     def api_execute(req: JobsReq):
         return svc.execute(req.jobs, req.mode)
+
+    @app.post("/api/jobs")
+    def api_job_start(req: JobsReq):
+        """Sort in the background: returns at once with the job; follow it with GET /api/jobs/{id}."""
+        try:
+            return svc.jobs.submit(req.jobs, req.mode, req.title)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/extract")
+    def api_extract(req: dict):
+        """Unpack a compressed release in the background; scan the folder again once the job is done."""
+        folder = svc.check_path(str(req.get("folder") or ""))
+        if not folder.is_dir():
+            raise HTTPException(400, "Give the folder that holds the archive.")
+        return svc.jobs.submit_extract(str(folder))
+
+    @app.get("/api/jobs")
+    def api_jobs():
+        return {"jobs": svc.jobs.list(), "active": svc.jobs.active()}
+
+    @app.get("/api/jobs/{job_id}")
+    def api_job(job_id: str):
+        job = svc.jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "No such job (finished jobs are kept for a while, then forgotten).")
+        return job
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def api_job_cancel(job_id: str):
+        job = svc.jobs.cancel(job_id)
+        if not job:
+            raise HTTPException(404, "No such job.")
+        return job
+
+    @app.delete("/api/jobs")
+    def api_jobs_clear():
+        return {"cleared": svc.jobs.clear()}
 
     @app.get("/api/history")
     def api_history():

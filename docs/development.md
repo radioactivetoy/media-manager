@@ -42,6 +42,8 @@ makes playable clips with ffmpeg; `--clean` only deletes a tree it created itsel
 
 | Path | What |
 |---|---|
+| `mediamgr/jobs.py` | background job queue: sorts and extractions run one at a time, with progress and cancel |
+| `mediamgr/extract.py` | unpacks RAR/ZIP/7z releases with unrar, 7-Zip, bsdtar or unar (ZIP also with Python) |
 | `mediamgr/scanner.py` | finds videos, reads names with guessit, attaches subtitles and extras, flags RAR sets |
 | `mediamgr/matcher.py` | scores search results against the guessed title and year |
 | `mediamgr/providers/` | one module per site, all returning the same `Match`/`MovieMeta`/`ShowMeta`/`EpisodeMeta`; `__init__.py` picks sites and adds Fanart.tv art |

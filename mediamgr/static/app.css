@@ -141,8 +141,8 @@ h1{font-size:28px;line-height:1.15;letter-spacing:-.02em;margin:0;font-weight:80
 main{flex:1;min-height:0;display:flex}
 .page{display:none;flex:1;min-height:0}
 .page.active{display:flex}
-#page-history.active,#page-health.active,#page-settings.active{display:block;overflow-y:auto;padding:28px clamp(16px,4vw,48px) 60px}
-#page-history>*,#page-health>*,#page-settings>*{max-width:900px;margin-left:auto;margin-right:auto}
+#page-jobs.active,#page-history.active,#page-health.active,#page-settings.active{display:block;overflow-y:auto;padding:28px clamp(16px,4vw,48px) 60px}
+#page-jobs>*,#page-history>*,#page-health>*,#page-settings>*{max-width:900px;margin-left:auto;margin-right:auto}
 
 /* ---------- sort page: tree pane + results pane ---------- */
 .treepane{flex:0 0 auto;width:310px;min-width:220px;max-width:60vw;resize:horizontal;overflow:auto;border-right:1px solid var(--line);background:var(--surface);padding:10px 6px 24px}
@@ -183,7 +183,7 @@ main{flex:1;min-height:0;display:flex}
 .filter{border:0;background:none;padding:12px 10px;cursor:pointer;color:var(--muted);font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px}
 .filter.active{color:var(--ink);border-bottom-color:var(--accent)}
 .filter .c{font-weight:500;margin-left:5px;font-variant-numeric:tabular-nums}
-#search-filter{width:170px;padding:6px 10px}
+
 .sortctl{display:flex;gap:10px;align-items:center;margin-left:auto;padding:8px 0}
 .sortctl .count{font-size:14px;font-weight:600;white-space:nowrap}
 .scroll-area{flex:1;min-height:0;overflow-y:auto;padding:18px 24px 40px}
@@ -383,3 +383,30 @@ input[type=search]::-webkit-search-cancel-button{cursor:pointer}
 #page-settings.active{padding-bottom:0}
 #page-settings>form:last-of-type{padding-bottom:60px}
 .health-pick:not([open]){display:block}
+/* ---------- background jobs ---------- */
+.nbadge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:6px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;vertical-align:1px}
+.jobs-head{justify-content:space-between;margin-top:14px}
+.job{display:grid;gap:8px}
+.job .jtop{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.job .jtop .t{margin-right:auto}
+.jbar{height:6px;border-radius:3px;background:var(--surface2);overflow:hidden}
+.jbar>i{display:block;height:100%;background:var(--accent);transition:width .4s}
+.job.done .jbar>i{background:var(--good)}
+.jres{display:grid;gap:2px;max-height:320px;overflow:auto;font-size:13px;border-top:1px solid var(--line);padding-top:8px}
+.jres div{display:grid;grid-template-columns:70px minmax(0,1fr);gap:8px}
+.jres .w{color:var(--warn);grid-column:2}
+.st.queued,.st.running{color:var(--muted)}
+/* search above the results (replaces the old compressed-file banner) */
+.searchbar{position:relative;display:flex;align-items:center;margin-bottom:14px}
+.searchbar svg{position:absolute;left:14px;color:var(--muted);pointer-events:none}
+.searchbar input{flex:1;padding:11px 44px 11px 42px;border-radius:11px;background:var(--surface);font-size:15px}
+.searchbar kbd{position:absolute;right:12px;font:600 12px/1 ui-monospace,monospace;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:3px 6px}
+.searchbar input:focus+kbd,.searchbar input:not(:placeholder-shown)+kbd{display:none}
+/* compressed releases: in the list, but greyed and not selectable */
+.lgroup.archive .lmain>*:not(.lact){opacity:.6}.lgroup.archive .lmain{cursor:default}
+.lgroup.archive .lmain:hover{background:none}
+.lgroup.archive .lthumb.empty,.archive .poster.empty,.archive .pposter.empty{color:var(--warn)}
+.ptile.archive .pimg,.ptile.archive .pt,.ptile.archive .ps,.card.archive .card-top>.poster{opacity:.65}
+.pextract{margin-top:4px}.lgroup.archive .lact{opacity:1!important}
+.ptile.archive .pimg{cursor:default}
+.ltitle{white-space:nowrap}

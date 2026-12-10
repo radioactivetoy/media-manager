@@ -3,6 +3,13 @@ FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     MM_SOURCE_DIRS=/media/incoming MM_MOVIES_DIR=/media/movies MM_TV_DIR=/media/tv MM_CONFIG_DIR=/config
 
+# Extracting compressed releases: unrar (every RAR version and multi-part set, from Debian non-free) and 7-Zip
+# (ZIP, 7z). Native tools: there is no maintained pure-Python RAR 5 decompressor.
+RUN sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends unrar 7zip \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY mediamgr ./mediamgr

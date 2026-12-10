@@ -16,6 +16,7 @@ cache.db*
 auto.jsonl
 health.json
 ignored.json
+jobs.json
 backup/
 *.gitbundle
 

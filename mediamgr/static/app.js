@@ -38,6 +38,7 @@ function showPage(name) {
   $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.page === name));
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   if (name === "history") loadHistory();
+  if (name === "jobs") pollJobs();
   if (name === "settings") loadSettings();
   if (name === "health") loadHealth();
 }
@@ -135,7 +136,7 @@ async function toggle(path, li) {
 
 async function selectFolder(path) {
   const changed = state.cwd !== path;
-  const prevCwd = state.cwd, prevState = { items: state.items, threshold: state.threshold, notes: $("#notes").innerHTML, ignored: state.ignored };
+  const prevCwd = state.cwd, prevState = { items: state.items, threshold: state.threshold, notes: $("#notes").innerHTML, ignored: state.ignored, archives: state.archives };
   state.cwd = path;
   $$(".trow").forEach((r) => r.classList.toggle("sel", r.dataset.path === path));
   const data = await listing(path);
@@ -162,18 +163,18 @@ async function selectFolder(path) {
   if (changed && folderResults.has(path)) {
     // Back to a folder scanned in this visit: show it as it was left.
     const kept = folderResults.get(path);
-    state.items = kept.items; state.threshold = kept.threshold; state.ignored = kept.ignored || [];
+    state.items = kept.items; state.threshold = kept.threshold; state.ignored = kept.ignored || []; state.archives = kept.archives || [];
     $("#notes").innerHTML = kept.notes;
     showScanResults();
   } else if (changed && data.scanned) {
     // Scanned before (another visit): the server remembers the matches, so this is quick and needs no sites.
     $("#recursive").checked = data.scanned.recursive;
-    state.items = []; state.ignored = [];
+    state.items = []; state.ignored = []; state.archives = [];
     scan(path);
   } else if (changed || !state.items.length) {
     // A new folder starts clean: the old results would only confuse.
-    state.items = []; state.ignored = [];
-    $("#results-area").hidden = $("#toolbar2").hidden = true;
+    state.items = []; state.ignored = []; state.archives = [];
+    $("#results-area").hidden = $("#toolbar2").hidden = $("#searchbar").hidden = true;
     $("#notes").innerHTML = "";
     $("#empty-state").hidden = false;
     $("#empty-state").innerHTML = total
@@ -208,15 +209,15 @@ $("#site-pill").addEventListener("click", () => showPage("settings"));
    (/config/cache.db) across reloads and restarts. Nothing is written to the media folders until you sort. */
 const folderResults = new Map();
 function keepFolder() {
-  if (state.cwd && state.items.length) folderResults.set(state.cwd, { items: state.items, threshold: state.threshold, notes: $("#notes").innerHTML, ignored: state.ignored });
+  if (state.cwd && state.items.length) folderResults.set(state.cwd, { items: state.items, threshold: state.threshold, notes: $("#notes").innerHTML, ignored: state.ignored, archives: state.archives });
 }
 function showScanResults() {
-  const any = state.items.length > 0 || (state.ignored || []).length > 0;
-  if (!state.items.length && state.filter !== "ignored" && any) { state.filter = "ignored"; $$(".filter").forEach((x) => x.classList.toggle("active", x.dataset.f === "ignored")); }
+  const any = state.items.length > 0 || (state.ignored || []).length > 0 || (state.archives || []).length > 0;
+  if (!state.items.length && !(state.archives || []).length && state.filter !== "ignored" && any) { state.filter = "ignored"; $$(".filter").forEach((x) => x.classList.toggle("active", x.dataset.f === "ignored")); }
   if (state.filter === "ignored" && !(state.ignored || []).length) { state.filter = "all"; $$(".filter").forEach((x) => x.classList.toggle("active", x.dataset.f === "all")); }
   $("#empty-state").hidden = any;
   $("#results-area").hidden = !any;
-  $("#toolbar2").hidden = !any;
+  $("#toolbar2").hidden = $("#searchbar").hidden = !any;
   render();
 }
 
@@ -235,7 +236,7 @@ async function scan(path, { refresh = false } = {}) {
     lastSavedSel = selSignature();
     let notes = "";
     for (const e of res.errors) notes += `<div class="note bad">${esc(e)}</div>`;
-    for (const a of res.archives) notes += `<div class="note"><b>${esc(baseName(a.folder))}</b> is compressed. Extract it first, then scan again.</div>`;
+    state.archives = res.archives || [];  // shown as greyed rows in the results, not as a banner
     $("#notes").innerHTML = notes;
     if (!state.items.length) $("#empty-state").innerHTML = `<h2>No videos here</h2><p>${$("#recursive").checked ? "Nothing found in this folder or below it." : "Turn on Include subfolders to look deeper."}</p>`;
     showScanResults();
@@ -341,7 +342,7 @@ $("#delete-preset").addEventListener("click", async () => {
   } catch (e) { toast(e.message); }
 });
 $("#layout").addEventListener("change", () => {
-  const items = state.items.filter((x) => x.match && x.result?.status !== "done");
+  const items = state.items.filter((x) => x.match && open_(x));
   items.forEach((x) => (x.plan = null));
   render();
   preview(items);
@@ -452,7 +453,7 @@ function fillLibraries() {
 }
 ["#lib-movies", "#lib-tv"].forEach((s) => $(s).addEventListener("change", () => {
   const kind = s === "#lib-movies" ? "movie" : "tv";
-  const items = state.items.filter((x) => x.match?.kind === kind && x.result?.status !== "done");
+  const items = state.items.filter((x) => x.match?.kind === kind && open_(x));
   items.forEach((x) => (x.plan = null));
   render();
   preview(items);
@@ -489,10 +490,63 @@ function render() {
   const wall = $("#wall");
   wall.className = "view-" + state.view;
   wall.innerHTML = "";
-  if (!shown.length) wall.innerHTML = `<div class="empty-state">Nothing in this view.</div>`;
-  else if (state.view === "list") renderList(wall, shown);
-  else for (const g of shown) wall.appendChild(state.view === "posters" ? posterTile(g) : card(g));
+  const arcs = state.filter === "all" ? (state.archives || []).filter((a) => !q || baseName(a.folder).toLowerCase().includes(q)) : [];
+  if (!shown.length && !arcs.length) wall.innerHTML = `<div class="empty-state">${q ? `Nothing matches “${esc(q)}”.` : "Nothing in this view."}</div>`;
+  else if (state.view === "list") { renderList(wall, shown); arcs.forEach((a) => wall.appendChild(archiveRow(a))); }
+  else { for (const g of shown) wall.appendChild(state.view === "posters" ? posterTile(g) : card(g)); arcs.forEach((a) => wall.appendChild(archiveTile(a))); }
   updateCount();
+}
+
+/* ---------- compressed releases: listed so you know they are there, but they can't be sorted until extracted */
+const ICON_ARCHIVE = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/></svg>`;
+const extracting = new Set();  // folders with an extract job waiting or running
+function extractBtn(a) {
+  const zipOnly = a.files.every((f) => /\.zip$/i.test(f));
+  const can = state.config.extract_tool || zipOnly;
+  if (extracting.has(a.folder)) return `<button class="btn ghost" disabled><span class="spinner"></span> Extracting</button>`;
+  return `<button class="btn ghost extract" ${can ? "" : "disabled"} title="${can ? "Unpack it next to the archive (the archive is kept), then scan again" : "No unpacking program on this computer: install 7-Zip or unrar (the Docker image has them)"}">Extract</button>`;
+}
+function wireExtract(el, a) {
+  $(".extract", el)?.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    try {
+      const job = await api("POST", "/api/extract", { folder: a.folder });
+      extracting.add(a.folder); render();
+      tracked.set(job.id, { onDone: async (j) => {
+        extracting.delete(a.folder);
+        const r = j.results[0];
+        if (r?.status === "done") {
+          toast(`${baseName(a.folder)}: ${r.title}. Scanning again.`);
+          treeCache.clear(); folderResults.delete(state.cwd);
+          if (state.cwd) await scan(state.cwd);
+        } else { toast(`${baseName(a.folder)}: ${(r?.warnings || [j.error || "failed"]).join(" ")}`); render(); }
+      } });
+      pollJobs();
+    } catch (err) { toast(err.message); }
+  });
+}
+function archiveNote(a) { return `Compressed (${a.files.length} file${a.files.length > 1 ? "s" : ""}): extract it, then scan again`; }
+function archiveRow(a) {
+  const grp = document.createElement("div");
+  grp.className = "lgroup archive";
+  grp.innerHTML = `<div class="lrow lmain" title="${esc(a.files.join(", "))}">
+    <span><input type="checkbox" disabled aria-label="Can't be sorted until extracted"></span><span></span>
+    <span class="lthumb empty">${ICON_ARCHIVE}</span>
+    <span class="ltitle"><b>${esc(baseName(a.folder))}</b><span class="lsub">${esc(archiveNote(a))}</span></span>
+    <span class="lc-site"></span><span><span class="chip warn">Extract first</span></span>
+    <span class="lc-dest mono" title="${esc(a.folder)}">${esc(libRel(a.folder))}</span><span class="lact">${extractBtn(a)}</span></div>`;
+  wireExtract(grp, a);
+  return grp;
+}
+function archiveTile(a) {
+  const el = document.createElement("article");
+  el.className = state.view === "posters" ? "ptile archive" : "card archive";
+  el.innerHTML = state.view === "posters"
+    ? `<div class="pimg"><div class="pposter empty">${ICON_ARCHIVE}</div><div class="pstatus"><span class="chip warn">Extract first</span></div></div><div class="pt">${esc(baseName(a.folder))}</div><div class="ps muted">${esc(archiveNote(a))}</div>`
+    : `<div class="card-top"><div class="poster empty">${ICON_ARCHIVE}</div><div class="ct"><h3>${esc(baseName(a.folder))}</h3><div class="chips"><span class="chip warn">Extract first</span></div><div class="dest mono">${esc(libRel(a.folder))}</div><p class="overview">${esc(archiveNote(a))}: ${esc(a.files.slice(0, 4).join(", "))}${a.files.length > 4 ? "…" : ""}</p><div class="actions"><span style="margin-right:auto"></span>${extractBtn(a)}</div></div></div>`;
+  if (state.view === "posters") el.insertAdjacentHTML("beforeend", `<div class="pextract">${extractBtn(a)}</div>`);
+  wireExtract(el, a);
+  return el;
 }
 
 /* ---------- ignore: set files or folders aside until you return them ---------- */
@@ -532,7 +586,7 @@ function renderIgnored() {
 
 function info(g) {
   const m = g.match, first = g.items[0];
-  const selectable = g.items.filter((i) => i.match && i.result?.status !== "done");
+  const selectable = g.items.filter((i) => i.match && open_(i));
   const nSel = selectable.filter((i) => i.selected).length;
   const pct = Math.round(g.conf * 100);
   const isTv = m ? m.kind === "tv" : first.guess.kind === "episode";
@@ -560,14 +614,14 @@ function wireGroup(el, g, i) {
   gsel?.addEventListener("click", (e) => e.stopPropagation());
   $(".change", el)?.addEventListener("click", (e) => { e.stopPropagation(); openMatch(g.items); });
   $(".rescan", el)?.addEventListener("click", (e) => { e.stopPropagation(); rematch(g.items); });
-  $(".ignore", el)?.addEventListener("click", (e) => { e.stopPropagation(); ignorePaths(g.items.filter((x) => x.result?.status !== "done").map((x) => x.path)); });
+  $(".ignore", el)?.addEventListener("click", (e) => { e.stopPropagation(); ignorePaths(g.items.filter((x) => open_(x)).map((x) => x.path)); });
   $(".info", el)?.addEventListener("click", (e) => { e.stopPropagation(); openDetails(g.items.find((x) => x.plan?.ok) || i.first); });
 }
 
-const rescanBtn = (items, what) => items.some((x) => x.cached && x.result?.status !== "done")
+const rescanBtn = (items, what) => items.some((x) => x.cached && open_(x))
   ? `<button class="rescan" title="Remembered from an earlier scan. Click to look ${esc(what)} up again on the sites (forgets your earlier pick for it)." aria-label="Look up again">${ICON_RESCAN}</button>` : "";
 async function rematch(items) {
-  const paths = items.filter((x) => x.result?.status !== "done").map((x) => x.path);
+  const paths = items.filter((x) => open_(x)).map((x) => x.path);
   if (!paths.length) return;
   items.forEach((x) => { x.plan = null; x.cached = false; x.rescanning = true; });
   render();
@@ -633,7 +687,7 @@ function posterTile(g) {
 function renderList(wall, shown) {
   const head = document.createElement("div");
   head.className = "lrow lhead";
-  const sel = shown.flatMap((g) => g.items.filter((x) => x.match && x.result?.status !== "done"));
+  const sel = shown.flatMap((g) => g.items.filter((x) => x.match && open_(x)));
   const nSel = sel.filter((x) => x.selected).length;
   head.innerHTML = `<span>${sel.length ? `<input type="checkbox" class="allsel" ${nSel === sel.length ? "checked" : ""} aria-label="Select everything shown">` : ""}</span><span></span><span></span><span>Title</span><span class="lc-site">Site</span><span>Match</span><span class="lc-dest">Goes to</span><span></span>`;
   const all = $(".allsel", head);
@@ -694,7 +748,7 @@ $("#expand-all").addEventListener("click", () => {
 function fileRow(it, g) {
   const row = document.createElement("div");
   row.className = "file";
-  const done = it.result?.status === "done";
+  const done = it.result?.status === "done" || isQueued(it);
   const code = fileLabel(it);
   const newName = it.plan?.ok ? baseName(it.plan.target) : "";
   let body = `<div>${code ? `<span class="code">${esc(code)}</span>` : ""}${esc(newName || it.name)}${g.items.length > 1 ? rescanBtn([it], "this file") : ""}${g.items.length > 1 && !groupBadges(g) ? mediaBadges(it) : ""}</div>`;
@@ -702,7 +756,7 @@ function fileRow(it, g) {
   if (it.result) for (const w of it.result.warnings || []) body += `<div class="w">${esc(w)}</div>`;
   else if (it.plan && !it.plan.ok) body += `<div class="e">${esc(it.plan.error)}</div>`;
   else if (it.plan) for (const w of it.plan.warnings) body += `<div class="w">${esc(w)}</div>`;
-  const right = it.result ? `<span class="st ${esc(it.result.status)}">${esc(it.result.status === "done" ? "Sorted" : it.result.status)}</span>`
+  const right = it.result ? `<span class="st ${esc(it.result.status)}">${esc({ done: "Sorted", queued: "Waiting", running: "Sorting…", skipped: "Skipped", error: "Failed" }[it.result.status] || it.result.status)}</span>`
     : (g.items.length > 1 && it.match ? `<button class="btn ghost one" title="Fix the match or numbering of just this file">Edit</button>` : "");
   row.innerHTML = `<input type="checkbox" ${it.selected ? "checked" : ""} ${!it.match || done ? "disabled" : ""} aria-label="Sort this file"><div>${body}</div><div>${right}</div>`;
   $("input", row).addEventListener("change", (e) => { it.selected = e.target.checked; render(); });
@@ -723,7 +777,7 @@ function saveSelection() {
   clearTimeout(selTimer);
   selTimer = setTimeout(() => {
     lastSavedSel = sig;
-    api("POST", "/api/state", { items: state.items.filter((x) => x.result?.status !== "done").map((x) => ({ path: x.path, selected: x.selected })) }).catch(() => {});
+    api("POST", "/api/state", { items: state.items.filter((x) => open_(x)).map((x) => ({ path: x.path, selected: x.selected })) }).catch(() => {});
   }, 800);
 }
 
@@ -735,27 +789,100 @@ function updateCount() {
 }
 
 $("#sort-btn").addEventListener("click", async () => {
-  const items = state.items.filter((it) => it.selected);
+  const items = state.items.filter((it) => it.selected && !isQueued(it));
   const need = [["movie", "#lib-movies", "Movies"], ["tv", "#lib-tv", "TV shows"]]
     .filter(([k, s]) => !$(s).hidden && !$(s).value && items.some((it) => it.match?.kind === k && !it.in_library));
   if (need.length) { toast(`Choose the ${need.map((n) => n[2]).join(" and the ")} library first (next to Sort selected).`); $(need[0][1]).focus(); return; }
   const mode = $("#mode").value;
   if (!(await sortPreview(items, mode))) return;
   const btn = $("#sort-btn");
-  btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Sorting`;
+  btn.disabled = true;
   try {
-    for (let i = 0; i < items.length; i += 20) {
-      const chunk = items.slice(i, i + 20);
-      const results = await api("POST", "/api/execute", { jobs: chunk.map(jobFor), mode });
-      results.forEach((r, j) => { chunk[j].result = r; if (r.status === "done") chunk[j].selected = false; });
-      render();
-    }
-    folderResults.clear();  // other folders kept on screen may hold what was just sorted: the server knows best
-    toast(`${items.filter((i) => i.result?.status === "done").length} of ${items.length} sorted`);
-    refreshTree();
+    // The server sorts in the background (see the Jobs tab): the page stays free while files are copied or moved.
+    const titles = [...new Set(items.map((it) => it.match?.title).filter(Boolean))];
+    const title = titles.length === 1 ? `${titles[0]}${items.length > 1 ? ` (${items.length} files)` : ""}` : `${items.length} files from ${$("#folder-title").textContent}`;
+    const job = await api("POST", "/api/jobs", { jobs: items.map(jobFor), mode, title });
+    items.forEach((it) => { it.selected = false; it.result = { status: "queued" }; });
+    lastSavedSel = selSignature();
+    trackJob(job.id, items);
+    render();
+    toast(`Sorting ${items.length} file${items.length > 1 ? "s" : ""} in the background. Follow it under Jobs.`);
   } catch (e) { toast(e.message); }
-  finally { btn.textContent = "Sort selected"; updateCount(); }
+  finally { updateCount(); }
 });
+
+/* ---------- background jobs ---------- */
+const open_ = (it) => it.result?.status !== "done" && !isQueued(it);  // not sorted and not waiting in a job
+const isQueued = (it) => it.result?.status === "queued" || it.result?.status === "running";
+const tracked = new Map();  // job id -> the page's items, in the order they were sent
+function trackJob(id, items) { tracked.set(id, { items }); pollJobs(); }
+let jobsTimer = null;
+async function pollJobs() {
+  clearTimeout(jobsTimer);
+  let data;
+  try { data = await api("GET", "/api/jobs"); } catch { jobsTimer = setTimeout(pollJobs, 5000); return; }
+  $("#jobs-badge").hidden = !data.active;
+  $("#jobs-badge").textContent = data.active || "";
+  for (const [id, t] of [...tracked]) {
+    const brief = data.jobs.find((j) => j.id === id);
+    if (!brief) { tracked.delete(id); continue; }
+    if (t.onDone) {
+      if (!["queued", "running"].includes(brief.state)) { tracked.delete(id); const job = await api("GET", `/api/jobs/${id}`).catch(() => null); if (job) t.onDone(job); }
+      continue;
+    }
+    const items = t.items;
+    const job = await api("GET", `/api/jobs/${id}`).catch(() => null);
+    if (!job) continue;
+    job.results.forEach((r, i) => { if (items[i]) items[i].result = r || { status: job.state === "running" && i === job.done ? "running" : "queued" }; });
+    if (!["queued", "running"].includes(job.state)) {
+      tracked.delete(id);
+      items.forEach((it, i) => { if (!job.results[i]) it.result = null; });  // cancelled before its turn: back to normal
+      folderResults.clear();  // other folders kept on screen may hold what was just sorted: the server knows best
+      const c = job.counts;
+      toast(`${job.title}: ${c.done} of ${job.total} sorted${c.skipped ? `, ${c.skipped} skipped` : ""}${c.error ? `, ${c.error} failed` : ""}${job.state === "cancelled" ? " (cancelled)" : ""}`);
+      refreshTree();
+    }
+  }
+  if ($("#page-sort").classList.contains("active") && state.items.length) render();
+  if ($("#page-jobs").classList.contains("active")) drawJobs(data);
+  const busy = data.active || tracked.size;
+  if (busy || $("#page-jobs").classList.contains("active")) jobsTimer = setTimeout(pollJobs, busy ? 1200 : 5000);
+}
+const openJobs = new Set();
+const JOB_STATE = { queued: "Waiting", running: "Sorting", done: "Finished", cancelled: "Cancelled", interrupted: "Interrupted (app restarted)", failed: "Failed" };
+async function drawJobs(data) {
+  const list = $("#jobs-list");
+  $("#jobs-status").textContent = data.active ? `${data.active} job${data.active > 1 ? "s" : ""} waiting or running` : (data.jobs.length ? "Nothing running" : "");
+  $("#jobs-clear").hidden = !data.jobs.some((j) => !["queued", "running"].includes(j.state));
+  if (!data.jobs.length) { list.innerHTML = `<div class="empty-state">No jobs yet. Sort selected on the Sort page starts one.</div>`; return; }
+  const details = {};
+  await Promise.all(data.jobs.filter((j) => openJobs.has(j.id)).map(async (j) => { details[j.id] = await api("GET", `/api/jobs/${j.id}`).catch(() => null); }));
+  list.innerHTML = "";
+  for (const j of data.jobs) {
+    const active = ["queued", "running"].includes(j.state), pct = j.total ? Math.round((j.done / j.total) * 100) : 0, c = j.counts;
+    const cls = j.state === "done" ? (c.error || c.skipped ? "warn" : "good") : ["failed", "interrupted"].includes(j.state) ? "bad" : "";
+    const row = document.createElement("div");
+    row.className = "hrow job" + (j.state === "done" ? " done" : "");
+    row.style.gridTemplateColumns = "minmax(0,1fr)";
+    const when = j.finished ? `finished ${ago(j.finished)}` : j.started ? `started ${ago(j.started)}` : `added ${ago(j.created)}`;
+    row.innerHTML = `<div class="jtop"><span class="t">${esc(j.title)}</span><span class="chip ${cls}">${esc(JOB_STATE[j.state] || j.state)}</span>
+        ${active ? `<button class="btn ghost jcancel" ${j.cancel ? "disabled" : ""}>${j.cancel ? "Stopping…" : "Cancel"}</button>` : ""}
+        <button class="btn ghost jmore" aria-expanded="${openJobs.has(j.id)}">${openJobs.has(j.id) ? "Hide files" : "Show files"}</button></div>
+      <div class="jbar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+      <div class="small muted">${j.kind === "extract" ? `${j.state === "done" ? "Unpacked next to the archive" : j.state === "failed" ? "" : "Unpacking"} · ${when}${j.error ? ` · <span class="bad">${esc(j.error)}</span>` : ""}</div>` : `<div class="small muted">${j.done} of ${j.total} · ${c.done} sorted${c.skipped ? ` · ${c.skipped} skipped` : ""}${c.error ? ` · <span class="bad">${c.error} failed</span>` : ""} · ${esc(j.mode)} · ${when}${j.current ? ` · now: ${esc(j.current)}` : ""}${j.error ? ` · <span class="bad">${esc(j.error)}</span>` : ""}</div>`}`;
+    const d = details[j.id];
+    if (d) {
+      const res = document.createElement("div");
+      res.className = "jres";
+      res.innerHTML = d.results.map((r) => !r ? "" : `<div><span class="st ${esc(r.status)}">${esc((j.kind === "extract" && r.status === "done" ? "Done" : { done: "Sorted", skipped: "Skipped", error: "Failed" }[r.status]) || r.status)}</span><span class="mono" title="${esc(r.target || r.source || "")}">${esc(r.title || baseName(r.source))}${r.target ? ` → ${esc(libRel(r.target))}` : ""}</span>${(r.warnings || []).map((w) => `<span class="w">${esc(w)}</span>`).join("")}</div>`).join("") || `<span class="muted">Nothing sorted yet.</span>`;
+      row.appendChild(res);
+    }
+    $(".jcancel", row)?.addEventListener("click", async () => { await api("POST", `/api/jobs/${j.id}/cancel`).catch((e) => toast(e.message)); pollJobs(); });
+    $(".jmore", row).addEventListener("click", () => { openJobs.has(j.id) ? openJobs.delete(j.id) : openJobs.add(j.id); pollJobs(); });
+    list.appendChild(row);
+  }
+}
+$("#jobs-clear").addEventListener("click", async () => { await api("DELETE", "/api/jobs").catch((e) => toast(e.message)); pollJobs(); });
 
 /* ---------- dry run: the whole sort as a list before anything moves ---------- */
 function previewRow(it, mode) {
@@ -1019,7 +1146,7 @@ function wireArtPicker(it, body) {
         same.forEach((x) => (x.plan = null));
         render();
         openDetails(it);
-        preview(same.filter((x) => x.result?.status !== "done"));
+        preview(same.filter((x) => open_(x)));
       } catch (e) { toast(e.message); }
     };
     $$(".pick", box).forEach((b) => b.addEventListener("click", () => save(list[+b.dataset.i].url)));
@@ -1337,4 +1464,5 @@ document.addEventListener("keydown", (e) => {
 
 Promise.all([api("GET", "/api/config"), api("GET", "/api/sites")]).then(([c, s]) => { state.config = c; state.sites = s; showHeader(c, s); loadPresets(); }).catch(() => {});
 buildTree();
+pollJobs();  // a sort started earlier (or in another tab) still shows its badge
 }

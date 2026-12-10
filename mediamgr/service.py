@@ -28,6 +28,8 @@ class Service:
         self.auto = AutoSorter(self)
         from .health import Health
         self.health = Health(self)
+        from .jobs import Jobs
+        self.jobs = Jobs(self)
 
     def reload(self):
         self.providers.reset()

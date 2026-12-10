@@ -117,6 +117,7 @@ Changing the password signs out every other session.
 | `artwork.json` | the posters and other images you picked by hand, per title |
 | `ignored.json` | files and folders you set aside with Ignore |
 | `health.json` | the last library health check |
+| `jobs.json` | the last 50 background jobs (sorts and extractions), shown in the Jobs tab |
 | `auto.jsonl` | the last 300 automatic runs (watch folders and torrents), shown in History |
 | `cache.db` (+ `-wal`, `-shm`) | remembered scans: matches, your picks, site answers and video details. Safe to delete; settings `cache_days` (default 30, 0 = keep) sets when unused entries are forgotten |
 | `backup/` | `.nfo` files and pictures replaced when updating titles already in the library (for undo) |
