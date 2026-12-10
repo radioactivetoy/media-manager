@@ -2,8 +2,9 @@
 # Put incoming and the libraries on the SAME dataset/share if you want instant moves and hardlinks.
 services:
   mediamgr:
-    build: .
-    image: mediamgr:latest
+    # Ready-made image, built by GitHub Actions from main (amd64 and arm64).
+    image: ghcr.io/radioactivetoy/media-manager:latest
+    # build: .               # or build it yourself from this folder instead
     container_name: mediamgr
     restart: unless-stopped
     user: "568:568"          # UID:GID that should own the sorted files (TrueNAS apps user = 568)

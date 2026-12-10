@@ -16,29 +16,37 @@ folder) and add them in Settings under **Folders**, each with a name and a type 
 hardlinks work, so a torrent can keep seeding the original while the library gets a clean name. Across two
 datasets a move becomes copy plus delete, and hardlink falls back to copy.
 
+## The image
+
+Every push to `main` builds the image with GitHub Actions (after the tests pass) and publishes it as
+`ghcr.io/radioactivetoy/media-manager:latest`, for Intel/AMD (amd64) and ARM (arm64) NAS boxes. A release tag
+`v1.2.3` also publishes `:1.2.3` and `:1.2`, and every build has a `:sha-abc1234` tag to pin an exact version.
+You don't need to build anything yourself; `build: .` in `docker-compose.yml` is still there if you want to.
+
+If pulling asks for a login, the package is still private: on GitHub open the repository's **Packages** →
+**media-manager** → **Package settings** → **Change visibility** → Public (once).
+
 ## Docker Compose (any NAS or Linux host)
 
 ```sh
-git clone https://github.com/radioactivetoy/media-manager.git
-cd media-manager
+curl -O https://raw.githubusercontent.com/radioactivetoy/media-manager/main/docker-compose.yml
 # edit the left side of each volume in docker-compose.yml, and user: if needed
-docker compose up -d --build
+docker compose up -d
 ```
 
 Open `http://<nas-ip>:8080`. The first visit asks you to create a login. Then open **Settings** and add at least a
 TMDB key (see [Metadata sites](metadata-sites.md)).
 
-Update later with `git pull && docker compose up -d --build`. Your settings, login and history live in the
+Update later with `docker compose pull && docker compose up -d`. Your settings, login and history live in the
 `/config` volume and survive rebuilds.
 
 ## TrueNAS SCALE
 
 1. Create datasets, or reuse existing ones: one for downloads, one for movies, one for TV, and a small one for
    config (for example `tank/apps/mediamgr`). Best: movies, TV and downloads under one parent dataset.
-2. Build the image on the NAS shell (`docker build -t mediamgr:latest .` in the cloned repo), or build it
-   elsewhere and push it to a registry you can pull from.
+2. Image: `ghcr.io/radioactivetoy/media-manager`, tag `latest` (see [The image](#the-image)).
 3. **Apps → Discover Apps → Custom App** (or the three-dot menu → *Install via YAML* and paste
-   `docker-compose.yml` with `image: mediamgr:latest` and the `build:` line removed).
+   `docker-compose.yml`).
 4. Mount the host paths:
    `/mnt/tank/media/downloads → /media/incoming`, `/mnt/tank/media/movies → /media/movies`,
    `/mnt/tank/media/tv → /media/tv`, `/mnt/tank/apps/mediamgr → /config`.
@@ -48,7 +56,7 @@ Update later with `git pull && docker compose up -d --build`. Your settings, log
 
 ## Unraid
 
-Add a container from the Docker tab using the image you built, map the same four paths (for example
+Add a container from the Docker tab using the image `ghcr.io/radioactivetoy/media-manager:latest`, map the same four paths (for example
 `/mnt/user/downloads`, `/mnt/user/media/movies`, `/mnt/user/media/tv`, `/mnt/user/appdata/mediamgr`), set the
 user to `99:100` (nobody:users), and expose port 8080.
 

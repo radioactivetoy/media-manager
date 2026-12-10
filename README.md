@@ -81,18 +81,19 @@ account from the container settings instead, or `MM_AUTH_DISABLED=1` only if a r
 
 ### Docker compose (any NAS)
 
-Edit the volume paths in `docker-compose.yml`, then:
+The image is built by GitHub Actions on every push to `main`:
+`ghcr.io/radioactivetoy/media-manager:latest` (amd64 and arm64). Edit the volume paths in `docker-compose.yml`, then:
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
 
 Open `http://<nas>:8080`. Add your TMDB key in **Settings** (or set `TMDB_API_KEY`).
 
 ### TrueNAS SCALE
 
-Apps → Discover → **Custom App** (or *Install via YAML* and paste `docker-compose.yml` with `image:` pointing at
-your built image). Mount your downloads dataset at `/media/incoming`, movies at `/media/movies`, TV at
+Apps → Discover → **Custom App** (or *Install via YAML* and paste `docker-compose.yml`; image
+`ghcr.io/radioactivetoy/media-manager:latest`). Mount your downloads dataset at `/media/incoming`, movies at `/media/movies`, TV at
 `/media/tv`, and a small dataset at `/config`. The container runs as user 568 (TrueNAS `apps`); change `user:` if
 your media datasets belong to someone else.
 

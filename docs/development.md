@@ -64,5 +64,10 @@ All under `/api`, JSON, login cookie required: `browse`, `scan`, `search`, `site
 
 ## Docker image
 
-`docker build -t mediamgr .` builds a `python:3.13-slim` image that runs as UID 568 with no extra system
-packages.
+`docker build -t mediamgr .` builds a `python:3.13-slim` image that runs as UID 568, with `unrar` and 7-Zip
+for the Extract button.
+
+`.github/workflows/docker.yml` runs the tests and `node --check` on every push and pull request, then builds the
+image for amd64 and arm64 and (except for pull requests) pushes it to `ghcr.io/radioactivetoy/media-manager` with
+the tags `latest` (main), `X.Y.Z` / `X.Y` (tags `vX.Y.Z`) and `sha-<commit>`, and checks that it starts and has
+the unpackers.
