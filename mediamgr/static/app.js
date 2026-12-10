@@ -33,7 +33,6 @@ $$(".nav").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.p
 function showPage(name) {
   $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.page === name));
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
-  $("#actionbar").hidden = name !== "sort" || !state.items.length;
   if (name === "history") loadHistory();
   if (name === "settings") loadSettings();
 }
@@ -92,7 +91,8 @@ async function fillChildren(li, path) {
   const data = await listing(path);
   const ul = document.createElement("ul");
   ul.setAttribute("role", "group");
-  for (const c of data.dirs) ul.appendChild(await treeNode(c));
+  const showEmpty = $("#show-empty").checked;
+  for (const c of data.dirs) if (showEmpty || c.videos == null || c.videos > 0) ul.appendChild(await treeNode(c));
   for (const v of data.videos.slice(0, 40)) {
     const leaf = document.createElement("li");
     leaf.innerHTML = `<div class="tleaf" title="${esc(v.name)}"><span></span><span class="ticon">${ICON_FILM}</span><span>${esc(v.name)}</span></div>`;
@@ -109,22 +109,37 @@ async function toggle(path, li) {
 }
 
 async function selectFolder(path) {
+  const changed = state.cwd !== path;
   state.cwd = path;
   $$(".trow").forEach((r) => r.classList.toggle("sel", r.dataset.path === path));
   const data = await listing(path);
-  $("#folder-title").textContent = data.name || baseName(path);
+  const title = data.name || baseName(path);
+  $("#folder-title").textContent = title;
+  $("#folder-title").title = path;
   const crumbs = $("#crumbs");
   crumbs.innerHTML = "";
-  (data.crumbs || []).forEach((c, i) => {
-    if (i) { const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "›"; crumbs.appendChild(sep); }
-    const b = document.createElement("button"); b.textContent = c.name; b.onclick = () => revealFolder(c.path);
-    crumbs.appendChild(b);
+  const trail = (data.crumbs || []).slice(0, -1);
+  trail.forEach((c, i) => {
+    const b = document.createElement("button"); b.textContent = c.name; b.title = c.path; b.onclick = () => revealFolder(c.path);
+    const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "›";
+    crumbs.append(b, sep);
   });
+  const total = data.total_videos ?? (data.dirs.reduce((n, d) => n + (d.videos || 0), 0) + data.videos.length);
   const n = document.createElement("span");
-  n.className = "muted small"; n.style.marginLeft = "10px";
-  n.textContent = `${data.total_videos ?? 0} video${data.total_videos === 1 ? "" : "s"} here and below`;
+  n.className = "cnt";
+  n.textContent = `${total} video${total === 1 ? "" : "s"} here and below`;
   crumbs.appendChild(n);
   $("#scan-btn").disabled = false;
+  if (changed || !state.items.length) {
+    // A new folder starts clean: the old results would only confuse.
+    state.items = [];
+    $("#results-area").hidden = $("#toolbar2").hidden = true;
+    $("#notes").innerHTML = "";
+    $("#empty-state").hidden = false;
+    $("#empty-state").innerHTML = total
+      ? `<h2>Press Scan to look up ${total} video${total === 1 ? "" : "s"}</h2><p>Each one is recognised from its name and looked up on your metadata sites. You check the matches here; nothing moves until you press Sort selected.</p>`
+      : `<h2>No videos in ${esc(title)}</h2><p>Pick another folder in the tree.</p>`;
+  }
   // Open the selected folder in the tree so its subfolders are visible.
   const row = $$(".trow").find((r) => r.dataset.path === path);
   if (row && !expanded.has(path) && (data.dirs.length || data.videos.length)) await toggle(path, row.parentElement);
@@ -145,6 +160,8 @@ async function refreshTree() {
   if (state.cwd) await selectFolder(state.cwd);
 }
 $("#scan-btn").addEventListener("click", () => scan(state.cwd));
+$("#show-empty").addEventListener("change", refreshTree);
+$("#site-pill").addEventListener("click", () => showPage("settings"));
 
 /* ---------- scan ---------- */
 async function scan(path) {
@@ -162,13 +179,13 @@ async function scan(path) {
     $("#empty-state").hidden = state.items.length > 0;
     if (!state.items.length) $("#empty-state").innerHTML = `<h2>No videos here</h2><p>${$("#recursive").checked ? "Nothing found in this folder or below it." : "Turn on Include subfolders to look deeper."}</p>`;
     $("#results-area").hidden = !state.items.length;
-    $("#actionbar").hidden = !state.items.length;
+    $("#toolbar2").hidden = !state.items.length;
     render();
     await preview(state.items.filter((it) => it.match));
   } catch (e) {
     $("#notes").innerHTML = `<div class="note bad">${esc(e.message)}</div>`;
   } finally {
-    btn.disabled = false; btn.textContent = "Scan this folder";
+    btn.disabled = false; btn.textContent = "Scan";
   }
 }
 
@@ -496,7 +513,7 @@ $("#password-form").addEventListener("submit", async (e) => {
 function showHeader(c, sites) {
   const mv = sites.movie ? siteLabel(sites.movie) : "none yet (add a key)";
   const tv = sites.tv ? siteLabel(sites.tv) : "none yet";
-  $("#site-pill").innerHTML = `Movies: ${esc(mv)}<br>TV: ${esc(tv)}${sites.fanart ? "<br>+ Fanart.tv artwork" : ""}`;
+  $("#site-pill").textContent = `Movies: ${mv} · TV: ${tv}${sites.fanart ? " · Fanart.tv" : ""}`;
   $("#mode").value = c.mode;
   if (c.user && !c.auth_disabled) { $("#who").hidden = false; $("#who-name").textContent = c.user; }
   $("#account-note").textContent = c.auth_disabled ? "Sign-in is turned off (MM_AUTH_DISABLED)." : `Signed in as ${c.user}.`;
