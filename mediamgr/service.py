@@ -32,9 +32,9 @@ class Service:
             raise FileNotFoundError(path)
         return p
 
-    def scan_and_match(self, path: str, auto: bool = True) -> dict:
+    def scan_and_match(self, path: str, auto: bool = True, recursive: bool = True) -> dict:
         root = self.check_path(path)
-        result = scan(root, self.settings.min_video_mb)
+        result = scan(root, self.settings.min_video_mb, recursive=recursive)
         cache: dict[tuple, tuple] = {}
         items = []
         errors = set()

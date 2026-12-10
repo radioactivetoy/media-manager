@@ -40,6 +40,7 @@ class MovieMeta:
     tmdb_id: str = ""
     poster_url: str | None = None
     fanart_url: str | None = None
+    extra_art: dict[str, str] = field(default_factory=dict)  # clearlogo, clearart, banner, landscape
 
 
 @dataclass
@@ -61,6 +62,7 @@ class ShowMeta:
     poster_url: str | None = None
     fanart_url: str | None = None
     season_posters: dict[int, str] = field(default_factory=dict)
+    extra_art: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

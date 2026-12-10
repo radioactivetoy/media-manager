@@ -29,7 +29,7 @@ def cmd_serve(args):
 
 def cmd_scan(args):
     svc = Service()
-    res = svc.scan_and_match(args.path, auto=not args.no_match)
+    res = svc.scan_and_match(args.path, auto=not args.no_match, recursive=not args.no_recursive)
     if args.json:
         print(json.dumps(res, indent=2, default=str))
         return
@@ -46,7 +46,7 @@ def cmd_scan(args):
 def cmd_sort(args):
     """Auto-sort everything matched with enough confidence. Dry run unless --yes. Handy as a torrent 'on complete' hook."""
     svc = Service()
-    res = svc.scan_and_match(args.path)
+    res = svc.scan_and_match(args.path, recursive=not args.no_recursive)
     jobs, skipped = [], []
     for it in res["items"]:
         if it["match"] and it["confidence"] >= args.min_confidence:
@@ -86,6 +86,17 @@ def cmd_undo(args):
         print(f"  ! {p}")
 
 
+def cmd_password(args):
+    import getpass
+
+    from .auth import Auth
+    from .config import load_settings
+
+    pw = args.password or getpass.getpass("New password: ")
+    Auth(load_settings().config_dir).set_password(args.user, pw)
+    print(f"Saved. Sign in as {args.user!r}.")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="mediamgr", description="Sort downloaded movies and TV episodes into a library.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -97,12 +108,14 @@ def main(argv=None):
     p.add_argument("path")
     p.add_argument("--json", action="store_true")
     p.add_argument("--no-match", action="store_true", help="only parse names, no metadata lookups")
+    p.add_argument("--no-recursive", action="store_true", help="only files directly in this folder")
     p.set_defaults(func=cmd_scan)
     p = sub.add_parser("sort", help="auto-sort confident matches (dry run unless --yes)")
     p.add_argument("path")
     p.add_argument("--yes", action="store_true")
     p.add_argument("--mode", choices=["move", "copy", "hardlink"])
     p.add_argument("--min-confidence", type=float, default=0.8)
+    p.add_argument("--no-recursive", action="store_true", help="only files directly in this folder")
     p.set_defaults(func=cmd_sort)
     p = sub.add_parser("history", help="list past sorts")
     p.add_argument("--limit", type=int, default=50)
@@ -110,6 +123,10 @@ def main(argv=None):
     p = sub.add_parser("undo", help="put a sorted item back where it came from")
     p.add_argument("id")
     p.set_defaults(func=cmd_undo)
+    p = sub.add_parser("set-password", help="create or reset the web login")
+    p.add_argument("user")
+    p.add_argument("--password", help="omit to be asked")
+    p.set_defaults(func=cmd_password)
     args = ap.parse_args(argv)
     os.umask(int(os.environ.get("UMASK", "002"), 8))  # group-writable files by default, like most NAS apps
     try:

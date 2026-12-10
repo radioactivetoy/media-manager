@@ -11,9 +11,15 @@ services:
       - "8080:8080"
     environment:
       TZ: Europe/Madrid
-      TMDB_API_KEY: ""       # free key from themoviedb.org; needed for movies (TV works without it via TVmaze)
+      # Site keys can also be entered in the Settings page instead.
+      TMDB_API_KEY: ""       # free key from themoviedb.org (movies + TV)
+      # TVDB_API_KEY: ""
+      # TRAKT_CLIENT_ID: ""
+      # OMDB_API_KEY: ""
+      # FANART_API_KEY: ""   # extra artwork
       MM_MODE: move          # move | hardlink | copy
-      # MM_AUTH_USER: admin  # optional basic auth for the web UI
+      # The first visit asks you to create a login. To set it here instead:
+      # MM_AUTH_USER: admin
       # MM_AUTH_PASSWORD: change-me
     volumes:
       - ./config:/config

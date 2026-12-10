@@ -5,6 +5,15 @@ from mediamgr.web import create_app
 
 def test_api_flow(service, media):
     c = TestClient(create_app(service))
+    assert c.get("/api/browse").status_code == 401
+    assert c.get("/", follow_redirects=False).headers["location"] == "/login"
+    assert c.get("/api/auth/status").json()["setup"] is True
+    assert c.post("/api/auth/setup", json={"user": "nestor", "password": "short"}).status_code == 400
+    assert c.post("/api/auth/setup", json={"user": "nestor", "password": "long enough pw"}).status_code == 200
+    assert c.post("/api/auth/setup", json={"user": "x", "password": "another one!"}).status_code == 409
+    c.post("/api/auth/logout"); c.cookies.clear()
+    assert c.post("/api/auth/login", json={"user": "nestor", "password": "wrong password"}).status_code == 401
+    assert c.post("/api/auth/login", json={"user": "nestor", "password": "long enough pw"}).status_code == 200
     roots = c.get("/api/browse").json()["dirs"]
     assert len(roots) == 3
     assert c.get("/api/browse", params={"path": "/etc"}).status_code == 403
@@ -20,3 +29,23 @@ def test_api_flow(service, media):
     hist = c.get("/api/history").json()
     assert hist[0]["title"] == "Spirited Away (2001)"
     assert c.post(f"/api/undo/{hist[0]['id']}").json()["status"] == "undone"
+
+
+def test_details_and_poster(service, media):
+    c = TestClient(create_app(service))
+    c.post("/api/auth/setup", json={"user": "u", "password": "password123"})
+    res = c.post("/api/scan", json={"path": str(media / "source/complete"), "recursive": False}).json()
+    names = {i["name"] for i in res["items"]}
+    assert "Breaking.Bad.S01E01.720p.BluRay.x264-DEMAND.mkv" in names
+    assert not any("Severance.S01E01" in n for n in names)  # inside a release folder: needs recursive
+    it = next(i for i in res["items"] if i["name"].startswith("Breaking.Bad"))
+    job = {"path": it["path"], "kind": "tv", "provider": "fake", "id": it["match"]["id"], "season": 1, "episodes": [1],
+           "subtitles": [], "extras": []}
+    d = c.post("/api/details", json=job).json()
+    assert d["meta"]["title"] == "Breaking Bad" and d["episodes"][0]["episode"] == 1
+    assert any(n["path"].endswith("tvshow.nfo") for n in d["nfo"])
+    r = c.get("/api/poster", params={"provider": "fake", "title": "Breaking Bad"})
+    assert r.headers["content-type"].startswith("image/svg")
+    assert c.get("/api/poster", params={"provider": "tmdb", "url": "http://169.254.169.254/x"}).status_code == 400
+    sites = c.get("/api/sites").json()
+    assert {s["id"] for s in sites["sites"]} >= {"tmdb", "tvdb", "tvmaze", "trakt", "omdb", "anilist"}

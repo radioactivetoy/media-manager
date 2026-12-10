@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-import base64
-import os
-import secrets
+from dataclasses import asdict
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__
+from .auth import COOKIE, SESSION_DAYS, Auth
 from .organizer import PlanError
 from .providers import ProviderError
 from .scanner import browse
@@ -22,12 +22,51 @@ STATIC = Path(__file__).parent / "static"
 class ScanReq(BaseModel):
     path: str
     auto: bool = True
+    recursive: bool = True
+
+
+class LoginReq(BaseModel):
+    user: str
+    password: str
+
+
+class PasswordReq(BaseModel):
+    current: str
+    new: str
+
+
+POSTER_HOSTS = {"image.tmdb.org", "static.tvmaze.com", "artworks.thetvdb.com", "m.media-amazon.com", "s4.anilist.co",
+                "img.anili.st", "assets.fanart.tv"}
+_poster_cache: dict[str, bytes] = {}
+
+
+def placeholder_svg(title: str) -> bytes:
+    """A typographic poster for titles without artwork (and for the offline demo catalog)."""
+    import html
+    import zlib
+    hue = zlib.crc32(title.encode()) % 360
+    words, lines, cur = (title or "?").split(), [], ""
+    for w in words:
+        if len(cur) + len(w) > 11 and cur:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    lines.append(cur)
+    tspans = "".join(f'<tspan x="20" dy="{0 if i == 0 else 34}">{html.escape(t)}</tspan>' for i, t in enumerate(lines[:5]))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300">'
+            f'<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl({hue},45%,32%)"/>'
+            f'<stop offset="1" stop-color="hsl({(hue + 40) % 360},55%,14%)"/></linearGradient></defs>'
+            f'<rect width="200" height="300" fill="url(#g)"/><circle cx="160" cy="70" r="90" fill="hsl({hue},60%,60%)" opacity=".18"/>'
+            f'<text y="{250 - 34 * (min(len(lines), 5) - 1)}" font-family="system-ui,sans-serif" font-size="28" font-weight="700" '
+            f'fill="#fff" letter-spacing="-0.5">{tspans}</text></svg>').encode()
 
 
 class SearchReq(BaseModel):
     kind: str
     query: str
     year: int | None = None
+    site: str | None = None
 
 
 class JobsReq(BaseModel):
@@ -38,22 +77,99 @@ class JobsReq(BaseModel):
 def create_app(service: Service | None = None) -> FastAPI:
     svc = service or Service()
     app = FastAPI(title="Media Manager", version=__version__)
-    user, password = os.environ.get("MM_AUTH_USER"), os.environ.get("MM_AUTH_PASSWORD")
+    auth = Auth(svc.settings.config_dir)
+    app.state.auth = auth
+    open_paths = ("/login", "/healthz", "/api/auth/", "/static/")
 
     @app.middleware("http")
-    async def basic_auth(request: Request, call_next):
-        if user and password and request.url.path != "/healthz":
-            ok = False
-            header = request.headers.get("authorization", "")
-            if header.lower().startswith("basic "):
-                try:
-                    u, _, p = base64.b64decode(header[6:]).decode().partition(":")
-                    ok = secrets.compare_digest(u, user) and secrets.compare_digest(p, password)
-                except Exception:
-                    ok = False
-            if not ok:
-                return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="mediamgr"'})
-        return await call_next(request)
+    async def require_login(request: Request, call_next):
+        path = request.url.path
+        if auth.disabled or path.startswith(open_paths) or path == "/favicon.ico":
+            return await call_next(request)
+        user = auth.session_user(request.cookies.get(COOKIE))
+        if user:
+            request.state.user = user
+            return await call_next(request)
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": "Sign in first."}, status_code=401)
+        return RedirectResponse("/login", status_code=303)
+
+    def _set_cookie(resp: Response, request: Request, user: str):
+        resp.set_cookie(COOKIE, auth.make_session(user), max_age=SESSION_DAYS * 86400, httponly=True,
+                        samesite="lax", secure=request.url.scheme == "https")
+
+    @app.get("/login")
+    def login_page():
+        return FileResponse(STATIC / "login.html")
+
+    @app.get("/api/auth/status")
+    def auth_status(request: Request):
+        return {"setup": auth.needs_setup(), "disabled": auth.disabled,
+                "user": auth.session_user(request.cookies.get(COOKIE)),
+                "managed": bool((auth.account() or {}).get("from_env"))}
+
+    @app.post("/api/auth/setup")
+    def auth_setup(req: LoginReq, request: Request):
+        if not auth.needs_setup():
+            raise HTTPException(409, "An account already exists. Sign in instead.")
+        try:
+            auth.set_password(req.user, req.password)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        resp = JSONResponse({"ok": True})
+        _set_cookie(resp, request, req.user.strip())
+        return resp
+
+    @app.post("/api/auth/login")
+    def auth_login(req: LoginReq, request: Request):
+        try:
+            ok = auth.check(req.user, req.password, request.client.host if request.client else "")
+        except PermissionError as e:
+            raise HTTPException(429, str(e))
+        if not ok:
+            raise HTTPException(401, "Wrong user name or password.")
+        resp = JSONResponse({"ok": True})
+        _set_cookie(resp, request, auth.account()["user"])
+        return resp
+
+    @app.post("/api/auth/logout")
+    def auth_logout():
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(COOKIE)
+        return resp
+
+    @app.post("/api/password")
+    def change_password(req: PasswordReq, request: Request):
+        acc = auth.account() or {}
+        if acc.get("from_env"):
+            raise HTTPException(400, "The password is set by MM_AUTH_PASSWORD in the container settings.")
+        if not auth.check(acc.get("user", ""), req.current, request.client.host if request.client else ""):
+            raise HTTPException(401, "Current password is wrong.")
+        try:
+            auth.set_password(acc["user"], req.new)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        resp = JSONResponse({"ok": True})
+        _set_cookie(resp, request, acc["user"])
+        return resp
+
+    @app.get("/api/poster")
+    def poster(provider: str, url: str = "", title: str = ""):
+        """Posters go through the app: no browser calls to third-party sites, and cached in memory."""
+        if provider == "fake" or not url:
+            return Response(placeholder_svg(title), media_type="image/svg+xml",
+                            headers={"Cache-Control": "max-age=86400"})
+        host = urlparse(url).hostname or ""
+        if host not in POSTER_HOSTS:
+            raise HTTPException(400, "not a poster address")
+        data = _poster_cache.get(url)
+        if data is None:
+            data = svc.providers.get(provider).image(url)
+            if len(_poster_cache) > 500:
+                _poster_cache.clear()
+            _poster_cache[url] = data
+        kind = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
+        return Response(data, media_type=kind, headers={"Cache-Control": "max-age=604800"})
 
     @app.exception_handler(PermissionError)
     async def _perm(_, e):
@@ -76,8 +192,9 @@ def create_app(service: Service | None = None) -> FastAPI:
         return {"ok": True, "version": __version__}
 
     @app.get("/api/config")
-    def get_config():
-        return {**svc.settings.public(), "version": __version__}
+    def get_config(request: Request):
+        return {**svc.settings.public(), "version": __version__, "user": getattr(request.state, "user", None),
+                "auth_disabled": auth.disabled}
 
     @app.put("/api/config")
     def put_config(changes: dict):
@@ -92,9 +209,9 @@ def create_app(service: Service | None = None) -> FastAPI:
     @app.get("/api/browse")
     def api_browse(path: str | None = None):
         if not path:
-            roots = [{"name": label, "path": str(p), "videos": None}
-                     for label, p in zip([*["Source: " + d for d in svc.settings.source_dirs], "Movies library", "TV library"], svc.roots())
-                     if p.exists()]
+            srcs = svc.settings.source_dirs
+            labels = ["Incoming" if len(srcs) == 1 else f"Incoming: {Path(d).name}" for d in srcs] + ["Movies library", "TV library"]
+            roots = [{"name": label, "path": str(p), "videos": None} for label, p in zip(labels, svc.roots()) if p.exists()]
             return {"path": None, "parent": None, "dirs": roots, "videos": []}
         p = svc.check_path(path)
         out = browse(p)
@@ -104,13 +221,43 @@ def create_app(service: Service | None = None) -> FastAPI:
 
     @app.post("/api/scan")
     def api_scan(req: ScanReq):
-        return svc.scan_and_match(req.path, req.auto)
+        return svc.scan_and_match(req.path, req.auto, req.recursive)
 
     @app.post("/api/search")
     def api_search(req: SearchReq):
         if req.kind not in ("movie", "tv"):
             raise HTTPException(400, "kind must be movie or tv")
-        return [m.to_dict() for m in svc.providers.search(req.kind, req.query, req.year)]
+        return [m.to_dict() for m in svc.providers.search(req.kind, req.query, req.year, req.site or None)]
+
+    @app.get("/api/sites")
+    def api_sites():
+        out = {"sites": svc.providers.sites(), "fanart": bool(svc.settings.fanart_api_key)}
+        for kind in ("movie", "tv"):
+            try:
+                out[kind] = svc.providers.choice(kind)
+            except ProviderError as e:
+                out[kind] = None
+                out[kind + "_error"] = str(e)
+        return out
+
+    @app.post("/api/details")
+    def api_details(job: dict):
+        """Everything gathered for one file: the site's metadata, artwork, the .nfo text and the files it will write."""
+        svc.check_path(job["path"])
+        if job["kind"] == "movie":
+            meta, episodes = svc.providers.movie(job["provider"], job["id"]), []
+        else:
+            meta = svc.providers.show(job["provider"], job["id"])
+            p = svc.providers.get(job["provider"])
+            episodes = [asdict(p.episode(meta.id, job.get("season") or 0, e)) for e in job.get("episodes") or []]
+        out = {"kind": job["kind"], "site": job["provider"], "meta": asdict(meta), "episodes": episodes}
+        try:
+            plan = svc.organizer.plan(job)
+            out["plan"] = plan.to_dict()
+            out["nfo"] = [{"path": o.dst, "text": o.content.decode("utf-8", "replace")} for o in plan.ops if o.kind == "nfo"]
+        except (PlanError, ProviderError) as e:
+            out["plan_error"] = str(e)
+        return out
 
     @app.post("/api/plan")
     def api_plan(req: JobsReq):

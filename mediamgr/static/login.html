@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Media Manager</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+body{display:grid;place-items:center;min-height:100%;background:var(--rail);padding:16px;position:relative;overflow:hidden}
+.wallbg{position:fixed;inset:-40px;display:grid;grid-template-columns:repeat(auto-fill,110px);gap:14px;transform:rotate(-8deg);opacity:.35;pointer-events:none}
+.wallbg span{aspect-ratio:2/3;border-radius:8px}
+.box{position:relative;background:var(--bg);border-radius:16px;padding:32px 30px;width:min(400px,100%);display:grid;gap:14px;box-shadow:0 20px 60px #000a}
+.box .brand{color:var(--ink);padding:0 0 6px}
+.box h1{font-size:26px}
+.err{color:var(--bad);font-size:14px;min-height:1.2em}
+</style>
+</head>
+<body>
+<div class="wallbg" id="wallbg" aria-hidden="true"></div>
+<form class="box" id="form">
+  <div class="brand"><img src="/static/icon.svg" width="28" height="28" alt=""> Media Manager</div>
+  <h1 id="title">Sign in</h1>
+  <p class="muted small" id="lead" hidden>First start: choose the user name and password that will protect this page.</p>
+  <label class="field">User name<input id="user" autocomplete="username" required></label>
+  <label class="field">Password<input id="password" type="password" autocomplete="current-password" required></label>
+  <label class="field" id="confirm-wrap" hidden>Repeat password<input id="confirm" type="password" autocomplete="new-password"></label>
+  <div class="err" id="err"></div>
+  <button class="btn primary" id="go" type="submit">Sign in</button>
+  <p class="muted small" id="forgot">Forgot it? Run <span class="mono">mediamgr set-password &lt;user&gt;</span> inside the container.</p>
+</form>
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const hues = [350, 20, 200, 260, 160, 40, 300, 220];
+$("#wallbg").innerHTML = Array.from({ length: 160 }, (_, i) => { const h = hues[(i * 7) % hues.length]; return `<span style="background:linear-gradient(hsl(${h},45%,38%),hsl(${(h + 40) % 360},55%,14%))"></span>`; }).join("");
+let setup = false;
+fetch("/api/auth/status").then((r) => r.json()).then((s) => {
+  if (s.disabled || s.user) { location.href = "/"; return; }
+  setup = s.setup;
+  if (setup) {
+    $("#title").textContent = "Create your account"; $("#lead").hidden = false; $("#confirm-wrap").hidden = false;
+    $("#go").textContent = "Create account"; $("#forgot").hidden = true; $("#password").autocomplete = "new-password";
+  }
+  $("#user").focus();
+});
+$("#form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#err").textContent = "";
+  if (setup && $("#password").value !== $("#confirm").value) { $("#err").textContent = "The two passwords differ."; return; }
+  $("#go").disabled = true;
+  try {
+    const r = await fetch(setup ? "/api/auth/setup" : "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user: $("#user").value, password: $("#password").value }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || "Could not sign in.");
+    location.href = "/";
+  } catch (err) { $("#err").textContent = err.message; $("#go").disabled = false; }
+});
+}
+</script>
+</body>
+</html>

@@ -1,84 +1,110 @@
 "use strict";
+{
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = (n) => String(n ?? 0).padStart(2, "0");
 
 async function api(method, url, body) {
   const r = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401 && !url.startsWith("/api/auth")) { location.href = "/login"; throw new Error("Signed out"); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
   return data;
 }
 
-const state = { cwd: null, items: [], threshold: 0.8, config: {} };
+function toast(msg) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3200);
+}
 
-/* ---------- tabs ---------- */
-$$(".tab").forEach((b) => b.addEventListener("click", () => {
-  $$(".tab").forEach((x) => x.classList.toggle("active", x === b));
-  $$(".tabpane").forEach((p) => p.classList.toggle("active", p.id === "tab-" + b.dataset.tab));
-  if (b.dataset.tab === "history") loadHistory();
-  if (b.dataset.tab === "settings") loadSettings();
-}));
+const state = { cwd: null, items: [], threshold: 0.8, config: {}, sites: { sites: [] }, filter: "all", roots: [] };
 
-/* ---------- folder browser ---------- */
+function posterUrl(m, title) {
+  if (!m) return "";
+  return `/api/poster?provider=${encodeURIComponent(m.provider)}&url=${encodeURIComponent(m.poster_url || "")}&title=${encodeURIComponent(title || m.title || "")}`;
+}
+function siteLabel(id) { return (state.sites.sites.find((s) => s.id === id) || { label: id }).label; }
+
+/* ---------- navigation ---------- */
+$$(".nav").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
+function showPage(name) {
+  $$(".nav").forEach((x) => x.classList.toggle("active", x.dataset.page === name));
+  $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
+  $("#actionbar").hidden = name !== "sort" || !state.items.length;
+  if (name === "history") loadHistory();
+  if (name === "settings") loadSettings();
+}
+$("#logout").addEventListener("click", async () => { await api("POST", "/api/auth/logout"); location.href = "/login"; });
+
+/* ---------- folders ---------- */
 async function browse(path) {
   const data = await api("GET", "/api/browse" + (path ? "?path=" + encodeURIComponent(path) : ""));
   state.cwd = data.path;
+  if (!data.path) state.roots = data.dirs;
   const crumbs = $("#crumbs");
-  crumbs.innerHTML = `<a data-path="">Folders</a>` + (data.path ? ` / <span class="mono">${esc(data.path)}</span>` : "");
-  if (data.parent) crumbs.innerHTML += `<br><a data-path="${esc(data.parent)}">↑ Up</a>`;
-  $$("a", crumbs).forEach((a) => a.addEventListener("click", () => browse(a.dataset.path || null)));
-  const ul = $("#dirlist");
-  ul.innerHTML = "";
+  crumbs.innerHTML = "";
+  const home = document.createElement("button");
+  home.textContent = "All folders"; home.onclick = () => browse(null);
+  crumbs.appendChild(home);
+  if (data.path) {
+    const root = state.roots.find((r) => data.path === r.path || data.path.startsWith(r.path + "/")) || { path: data.path, name: data.path };
+    const parts = [[root.name.replace(/^Incoming: /, ""), root.path]];
+    let acc = root.path;
+    for (const r of data.path.slice(root.path.length).split("/").filter(Boolean)) { acc += "/" + r; parts.push([r, acc]); }
+    for (const [label, p] of parts) {
+      const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "/";
+      const b = document.createElement("button"); b.textContent = label; b.onclick = () => browse(p);
+      crumbs.append(sep, b);
+    }
+    $("#folder-title").textContent = parts[parts.length - 1][0];
+  } else $("#folder-title").textContent = "Incoming";
+  const box = $("#folders");
+  box.innerHTML = "";
   for (const d of data.dirs) {
-    const li = document.createElement("li");
-    li.innerHTML = `<span>📁 ${esc(d.name)}</span><span class="count">${d.videos == null ? "" : d.videos + " video" + (d.videos === 1 ? "" : "s")}</span>`;
-    li.addEventListener("click", () => browse(d.path));
-    ul.appendChild(li);
+    const b = document.createElement("button");
+    b.className = "folder" + (data.path ? "" : " root");
+    const n = d.videos == null ? "" : `${d.videos} video${d.videos === 1 ? "" : "s"}`;
+    b.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg><b>${esc(d.name)}</b><span class="n">${n}</span>`;
+    b.onclick = () => browse(d.path);
+    box.appendChild(b);
   }
-  for (const v of data.videos) {
-    const li = document.createElement("li");
-    li.className = "file";
-    li.textContent = "🎞 " + v.name;
-    ul.appendChild(li);
+  if (data.path && data.videos.length) {
+    const s = document.createElement("span"); s.className = "muted small"; s.style.alignSelf = "center";
+    s.textContent = `${data.videos.length} video${data.videos.length === 1 ? "" : "s"} directly in this folder`;
+    box.appendChild(s);
   }
   $("#scan-btn").disabled = !data.path;
 }
 $("#scan-btn").addEventListener("click", () => scan(state.cwd));
 
-/* ---------- scanning & matching ---------- */
+/* ---------- scan ---------- */
 async function scan(path) {
   const btn = $("#scan-btn");
-  btn.disabled = true; btn.textContent = "Scanning…";
-  $("#banner").innerHTML = "";
+  btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Scanning`;
+  $("#notes").innerHTML = "";
   try {
-    const res = await api("POST", "/api/scan", { path });
+    const res = await api("POST", "/api/scan", { path, recursive: $("#recursive").checked });
     state.threshold = res.auto_threshold;
     state.items = res.items.map((it, i) => ({ ...it, idx: i, selected: !!it.match && it.confidence >= res.auto_threshold, overrides: {}, plan: null, result: null }));
     let notes = "";
     for (const e of res.errors) notes += `<div class="note bad">${esc(e)}</div>`;
-    for (const a of res.archives) notes += `<div class="note"><b>${esc(a.folder.split("/").pop())}</b>: ${esc(a.note)}</div>`;
-    $("#banner").innerHTML = notes;
-    $("#empty").hidden = state.items.length > 0;
-    if (!state.items.length) $("#empty").innerHTML = "<p>No videos found in this folder.</p>";
-    $("#table-wrap").hidden = $("#actionbar").hidden = !state.items.length;
+    for (const a of res.archives) notes += `<div class="note"><b>${esc(a.folder.split("/").pop())}</b> is compressed. Extract it first, then scan again.</div>`;
+    $("#notes").innerHTML = notes;
+    $("#empty-state").hidden = state.items.length > 0;
+    if (!state.items.length) $("#empty-state").innerHTML = `<h2>No videos here</h2><p>${$("#recursive").checked ? "Nothing found in this folder or below it." : "Turn on Include subfolders to look deeper."}</p>`;
+    $("#results-area").hidden = !state.items.length;
+    $("#actionbar").hidden = !state.items.length;
     render();
     await preview(state.items.filter((it) => it.match));
   } catch (e) {
-    $("#banner").innerHTML = `<div class="note bad">${esc(e.message)}</div>`;
+    $("#notes").innerHTML = `<div class="note bad">${esc(e.message)}</div>`;
   } finally {
     btn.disabled = false; btn.textContent = "Scan this folder";
   }
 }
-
-function guessText(g) {
-  if (g.kind === "movie") return `Movie: ${g.title}${g.year ? ` (${g.year})` : ""}${g.part ? ` · part ${g.part}` : ""}`;
-  if (g.air_date) return `TV: ${g.title} · aired ${g.air_date}`;
-  const eps = (g.episodes || []).map((e) => "E" + String(e).padStart(2, "0")).join("");
-  return `TV: ${g.title}${g.year ? ` (${g.year})` : ""} · S${String(g.season ?? 0).padStart(2, "0")}${eps}${g.absolute ? " (absolute number?)" : ""}`;
-}
-
-function confClass(c) { return c >= state.threshold ? "hi" : c >= 0.6 ? "mid" : "lo"; }
 
 function jobFor(it) {
   const g = it.guess;
@@ -89,183 +115,295 @@ function jobFor(it) {
   };
 }
 
-function render() {
-  const tbody = $("#items tbody");
-  const filter = $("#filter").value.toLowerCase();
-  tbody.innerHTML = "";
-  for (const it of state.items) {
-    if (filter && !(it.name + " " + (it.match?.title || "")).toLowerCase().includes(filter)) continue;
-    const tr = document.createElement("tr");
-    const extras = [];
-    if (it.subtitles.length) extras.push(`${it.subtitles.length} subtitle${it.subtitles.length > 1 ? "s" : ""}`);
-    if (it.extras.length) extras.push(`${it.extras.length} extra${it.extras.length > 1 ? "s" : ""}`);
-    const m = it.match;
-    const matchHtml = m
-      ? `<div class="match"><img src="${esc(m.poster_url || "")}" alt="" onerror="this.style.visibility='hidden'">
-           <div><span class="t">${esc(m.title)}</span> ${m.year ? `(${m.year})` : ""}
-           <span class="conf ${confClass(it.confidence)}" title="How sure the automatic match is">${Math.round(it.confidence * 100)}%</span>
-           <div class="muted small">${m.kind === "tv" ? "TV show" : "Movie"} · ${esc(m.provider)}</div></div></div>`
-      : `<span class="err">${esc(it.error || "No match found")}</span>`;
-    let target = "";
-    if (it.result) {
-      const cls = it.result.status === "done" ? "ok" : it.result.status === "skipped" ? "warn" : "err";
-      target = `<div class="status ${cls}">${esc(it.result.status)}</div>` + (it.result.target ? `<div class="mono">${esc(it.result.target)}</div>` : "");
-      for (const w of it.result.warnings || []) target += `<div class="warn">${esc(w)}</div>`;
-    } else if (it.plan) {
-      if (it.plan.ok) {
-        target = `<div class="mono">${esc(it.plan.target)}</div>`;
-        const n = it.plan.ops.length - 1;
-        if (n > 0) target += `<div class="muted small">+ ${n} file${n > 1 ? "s" : ""} (subtitles, .nfo, artwork)</div>`;
-        for (const w of it.plan.warnings) target += `<div class="warn">${esc(w)}</div>`;
-      } else target = `<div class="err">${esc(it.plan.error)}</div>`;
-    }
-    const done = it.result?.status === "done";
-    tr.innerHTML = `
-      <td><input type="checkbox" ${it.selected ? "checked" : ""} ${!m || done ? "disabled" : ""}></td>
-      <td class="file"><div class="name">${esc(it.name)}</div><div class="guess">${esc(guessText(it.guess))}</div>${extras.length ? `<div class="muted small">${extras.join(" · ")}</div>` : ""}</td>
-      <td>${matchHtml}</td>
-      <td class="target">${target}</td>
-      <td>${done ? "" : `<button class="change">${m ? "Change" : "Search"}</button>`}</td>`;
-    $("input", tr).addEventListener("change", (e) => { it.selected = e.target.checked; updateCount(); });
-    $(".change", tr)?.addEventListener("click", () => openMatchDialog(it));
-    tbody.appendChild(tr);
+async function preview(items) {
+  for (let i = 0; i < items.length; i += 40) {
+    const chunk = items.slice(i, i + 40);
+    const plans = await api("POST", "/api/plan", { jobs: chunk.map(jobFor) });
+    plans.forEach((p, j) => { chunk[j].plan = p; });
+    render();
   }
+}
+
+/* ---------- grouping + rendering ---------- */
+function groups() {
+  const map = new Map();
+  for (const it of state.items) {
+    const key = it.match ? `${it.match.provider}:${it.match.kind}:${it.match.id}` : `none:${it.guess.kind}:${it.guess.title.toLowerCase()}`;
+    if (!map.has(key)) map.set(key, { key, items: [], match: it.match });
+    map.get(key).items.push(it);
+  }
+  for (const g of map.values()) {
+    g.items.sort((a, b) => (a.guess.season ?? 0) - (b.guess.season ?? 0) || (a.guess.episodes?.[0] ?? 0) - (b.guess.episodes?.[0] ?? 0) || (a.guess.part ?? 0) - (b.guess.part ?? 0) || a.name.localeCompare(b.name));
+    g.conf = Math.min(...g.items.map((i) => i.confidence));
+    g.done = g.items.every((i) => i.result?.status === "done");
+    g.status = g.done ? "done" : !g.match ? "none" : g.conf >= state.threshold ? "ready" : "check";
+    g.title = g.match ? g.match.title : g.items[0].guess.title;
+  }
+  return [...map.values()].sort((a, b) => a.title.localeCompare(b.title));
+}
+
+function libRel(path) {
+  const c = state.config;
+  if (c.movies_dir && path.startsWith(c.movies_dir)) return "Movies" + path.slice(c.movies_dir.length);
+  if (c.tv_dir && path.startsWith(c.tv_dir)) return "TV" + path.slice(c.tv_dir.length);
+  return path;
+}
+
+function fileLabel(it) {
+  const g = it.guess, ov = it.overrides;
+  if (it.match?.kind === "tv" || (!it.match && g.kind === "episode")) {
+    const eps = ov.episodes ?? g.episodes ?? [];
+    if (g.air_date && !eps.length) return g.air_date;
+    return `S${pad(ov.season ?? g.season)}${eps.map((e) => "E" + pad(e)).join("")}`;
+  }
+  return g.part ? `Part ${g.part}` : "";
+}
+
+function render() {
+  const all = groups();
+  const counts = { all: all.length, ready: 0, check: 0, none: 0, done: 0 };
+  all.forEach((g) => counts[g.status]++);
+  for (const k in counts) $("#c-" + k).textContent = counts[k];
+  const q = $("#search-filter").value.toLowerCase();
+  const shown = all.filter((g) => (state.filter === "all" || g.status === state.filter) && (!q || (g.title + " " + g.items.map((i) => i.name).join(" ")).toLowerCase().includes(q)));
+  const wall = $("#wall");
+  wall.innerHTML = shown.length ? "" : `<div class="empty-state">Nothing in this view.</div>`;
+  for (const g of shown) wall.appendChild(card(g));
   updateCount();
 }
-$("#filter").addEventListener("input", render);
-$("#check-all").addEventListener("change", (e) => { state.items.forEach((it) => { if (it.match && it.result?.status !== "done") it.selected = e.target.checked; }); render(); });
-$("#check-confident").addEventListener("click", () => { state.items.forEach((it) => { it.selected = !!it.match && it.confidence >= state.threshold && it.result?.status !== "done"; }); render(); });
+
+function card(g) {
+  const m = g.match, first = g.items[0];
+  const el = document.createElement("article");
+  const selectable = g.items.filter((i) => i.match && i.result?.status !== "done");
+  const nSel = selectable.filter((i) => i.selected).length;
+  el.className = "card" + (nSel ? " sel" : "");
+  const pct = Math.round(g.conf * 100);
+  const chip = { ready: `<span class="chip good">${pct}% match</span>`, check: `<span class="chip warn">${pct}% match, check it</span>`, none: `<span class="chip bad">${esc(first.error || "Not found")}</span>`, done: `<span class="chip good">Sorted</span>` }[g.status];
+  const isTv = m ? m.kind === "tv" : first.guess.kind === "episode";
+  const dests = [...new Set(g.items.filter((i) => i.plan?.ok).map((i) => i.plan.target.split("/").slice(0, isTv ? -2 : -1).join("/")))];
+  const subs = g.items.reduce((n, i) => n + i.subtitles.length, 0);
+  const poster = m ? `<img class="poster" loading="lazy" alt="" src="${esc(posterUrl(m, g.title))}">` : `<div class="poster empty">?</div>`;
+  el.innerHTML = `
+    <div class="card-top">
+      ${poster}
+      <div class="ct">
+        <h3>${esc(g.title)} ${m?.year ? `<span class="y">${m.year}</span>` : ""}</h3>
+        <div class="chips"><span class="chip">${isTv ? "TV show" : "Movie"}</span>${m ? `<span class="chip">${esc(siteLabel(m.provider))}</span>` : ""}${chip}</div>
+        <div class="chips muted">${g.items.length} file${g.items.length > 1 ? "s" : ""}${subs ? ` · ${subs} subtitle${subs > 1 ? "s" : ""}` : ""}</div>
+        ${dests.length ? `<div class="dest mono">→ ${esc(libRel(dests[0]))}${dests.length > 1 ? ` (+${dests.length - 1})` : ""}</div>` : ""}
+        <div class="actions">
+          ${selectable.length ? `<label><input type="checkbox" class="gsel" ${nSel === selectable.length ? "checked" : ""}> Sort ${selectable.length > 1 ? "all " + selectable.length : "this"}</label>` : `<span style="margin-right:auto"></span>`}
+          ${m ? `<button class="btn ghost info">Details</button>` : ""}
+          ${g.done ? "" : `<button class="btn change">${m ? "Change" : "Search"}</button>`}
+        </div>
+      </div>
+    </div>`;
+  const gsel = $(".gsel", el);
+  if (gsel) gsel.indeterminate = nSel > 0 && nSel < selectable.length;
+  gsel?.addEventListener("change", (e) => { selectable.forEach((i) => (i.selected = e.target.checked)); render(); });
+  $(".change", el)?.addEventListener("click", () => openMatch(g.items));
+  $(".info", el)?.addEventListener("click", () => openDetails(g.items.find((i) => i.plan?.ok) || first));
+  const files = document.createElement("div");
+  files.className = "files";
+  for (const it of g.items) files.appendChild(fileRow(it, g));
+  el.appendChild(files);
+  return el;
+}
+
+function fileRow(it, g) {
+  const row = document.createElement("div");
+  row.className = "file";
+  const done = it.result?.status === "done";
+  const code = fileLabel(it);
+  const newName = it.plan?.ok ? it.plan.target.split("/").pop() : "";
+  let body = `<div>${code ? `<span class="code">${esc(code)}</span>` : ""}${esc(newName || it.name)}</div>`;
+  if (newName) body += `<div class="src">from ${esc(it.name)}</div>`;
+  if (it.result) for (const w of it.result.warnings || []) body += `<div class="w">${esc(w)}</div>`;
+  else if (it.plan && !it.plan.ok) body += `<div class="e">${esc(it.plan.error)}</div>`;
+  else if (it.plan) for (const w of it.plan.warnings) body += `<div class="w">${esc(w)}</div>`;
+  const right = it.result ? `<span class="st ${esc(it.result.status)}">${esc(it.result.status === "done" ? "Sorted" : it.result.status)}</span>`
+    : (g.items.length > 1 && it.match ? `<button class="btn ghost one" title="Fix the match or numbering of just this file">Edit</button>` : "");
+  row.innerHTML = `<input type="checkbox" ${it.selected ? "checked" : ""} ${!it.match || done ? "disabled" : ""} aria-label="Sort this file"><div>${body}</div><div>${right}</div>`;
+  $("input", row).addEventListener("change", (e) => { it.selected = e.target.checked; render(); });
+  $(".one", row)?.addEventListener("click", () => openMatch([it]));
+  return row;
+}
+
+$$(".filter").forEach((b) => b.addEventListener("click", () => { state.filter = b.dataset.f; $$(".filter").forEach((x) => x.classList.toggle("active", x === b)); render(); }));
+$("#search-filter").addEventListener("input", render);
 
 function updateCount() {
   const n = state.items.filter((it) => it.selected).length;
-  $("#sel-count").textContent = `${n} of ${state.items.length} selected`;
-  $("#sort-btn").disabled = $("#preview-btn").disabled = n === 0;
+  $("#sel-count").textContent = n ? `${n} file${n > 1 ? "s" : ""} selected` : "Nothing selected";
+  $("#sort-btn").disabled = n === 0;
 }
-
-async function preview(items) {
-  if (!items.length) return;
-  const plans = await api("POST", "/api/plan", { jobs: items.map(jobFor) });
-  plans.forEach((p, i) => { items[i].plan = p; });
-  render();
-}
-$("#preview-btn").addEventListener("click", () => preview(state.items.filter((it) => it.selected)));
 
 $("#sort-btn").addEventListener("click", async () => {
   const items = state.items.filter((it) => it.selected);
   const mode = $("#mode").value;
   const verb = { move: "Move", hardlink: "Hardlink", copy: "Copy" }[mode];
-  if (!confirm(`${verb} ${items.length} item${items.length > 1 ? "s" : ""} into the library?`)) return;
+  if (!confirm(`${verb} ${items.length} file${items.length > 1 ? "s" : ""} into the library?`)) return;
   const btn = $("#sort-btn");
-  btn.disabled = true; btn.textContent = "Sorting…";
+  btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Sorting`;
   try {
-    const results = await api("POST", "/api/execute", { jobs: items.map(jobFor), mode });
-    results.forEach((r, i) => { items[i].result = r; if (r.status === "done") items[i].selected = false; });
-    render();
+    for (let i = 0; i < items.length; i += 20) {
+      const chunk = items.slice(i, i + 20);
+      const results = await api("POST", "/api/execute", { jobs: chunk.map(jobFor), mode });
+      results.forEach((r, j) => { chunk[j].result = r; if (r.status === "done") chunk[j].selected = false; });
+      render();
+    }
+    toast(`${items.filter((i) => i.result?.status === "done").length} of ${items.length} sorted`);
     if (state.cwd) browse(state.cwd);
-  } catch (e) {
-    alert(e.message);
-  } finally {
-    btn.textContent = "Sort selected"; updateCount();
-  }
+  } catch (e) { toast(e.message); }
+  finally { btn.textContent = "Sort selected"; updateCount(); }
 });
 
-/* ---------- manual match dialog ---------- */
-let dialogItem = null;
-function openMatchDialog(it) {
-  dialogItem = it;
-  const g = it.guess;
-  $("#md-file").textContent = it.path;
-  $("#md-kind").value = it.match?.kind || (g.kind === "movie" ? "movie" : "tv");
-  $("#md-query").value = g.title;
-  $("#md-year").value = g.year || "";
+/* ---------- change match ---------- */
+let dialogItems = [];
+function siteOptions(kind, selected) {
+  return state.sites.sites.filter((s) => (kind === "movie" ? s.movies : s.tv) && s.ready)
+    .map((s) => `<option value="${esc(s.id)}" ${s.id === selected ? "selected" : ""}>${esc(s.label)}</option>`).join("");
+}
+function openMatch(items) {
+  dialogItems = items;
+  const it = items[0], g = it.guess;
+  const kind = it.match?.kind || (g.kind === "movie" ? "movie" : "tv");
+  $("#md-file").textContent = items.length > 1 ? `${items.length} files, e.g. ${it.name}` : it.path;
+  $("#md-kind").value = kind;
+  $("#md-site").innerHTML = siteOptions(kind, it.match?.provider || state.sites[kind]);
+  $("#md-query").value = it.match?.title || g.title;
+  $("#md-year").value = it.match ? "" : (g.year || "");
   $("#md-season").value = it.overrides.season ?? g.season ?? "";
   $("#md-episodes").value = (it.overrides.episodes ?? g.episodes ?? []).join(",");
-  toggleEpisodeRow();
+  toggleEp();
   $("#md-results").innerHTML = "";
-  if (it.candidates?.length && $("#md-kind").value === it.match?.kind) showResults(it.candidates);
+  const reuse = it.candidates?.length && it.match && kind === it.match.kind && $("#md-site").value === it.match.provider;
+  if (reuse) showResults(it.candidates);
   $("#match-dialog").showModal();
-  if (!it.candidates?.length) doSearch();
+  if (!reuse) doSearch();
 }
-function toggleEpisodeRow() { $("#md-episode-row").hidden = $("#md-kind").value !== "tv"; }
-$("#md-kind").addEventListener("change", toggleEpisodeRow);
+function toggleEp() { $("#md-episode-row").hidden = $("#md-kind").value !== "tv" || dialogItems.length > 1; }
+$("#md-kind").addEventListener("change", () => { $("#md-site").innerHTML = siteOptions($("#md-kind").value, state.sites[$("#md-kind").value]); toggleEp(); });
 $("#md-search").addEventListener("click", doSearch);
+$("#md-site").addEventListener("change", doSearch);
 $("#md-query").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doSearch(); } });
 
 async function doSearch() {
   const ul = $("#md-results");
-  ul.innerHTML = `<li class="muted">Searching…</li>`;
+  ul.innerHTML = `<li class="muted"><span class="spinner"></span> Searching ${esc(siteLabel($("#md-site").value))}</li>`;
   try {
-    const res = await api("POST", "/api/search", { kind: $("#md-kind").value, query: $("#md-query").value, year: parseInt($("#md-year").value) || null });
+    const res = await api("POST", "/api/search", { kind: $("#md-kind").value, query: $("#md-query").value, year: parseInt($("#md-year").value) || null, site: $("#md-site").value || null });
     showResults(res);
-  } catch (e) {
-    ul.innerHTML = `<li class="err">${esc(e.message)}</li>`;
-  }
+  } catch (e) { ul.innerHTML = `<li class="muted">${esc(e.message)}</li>`; }
 }
-
 function showResults(list) {
   const ul = $("#md-results");
-  ul.innerHTML = list.length ? "" : `<li class="muted">Nothing found. Try a shorter title or remove the year.</li>`;
+  ul.innerHTML = list.length ? "" : `<li class="muted">Nothing found. Try a shorter title, drop the year, or another site.</li>`;
   for (const m of list) {
     const li = document.createElement("li");
-    li.innerHTML = `<img src="${esc(m.poster_url || "")}" alt="" onerror="this.style.visibility='hidden'">
-      <div><b>${esc(m.title)}</b> ${m.year ? `(${m.year})` : ""} <span class="muted small">${m.kind === "tv" ? "TV" : "Movie"} · ${esc(m.provider)}</span>
-      <div class="ov">${esc(m.overview)}</div></div>`;
+    li.innerHTML = `<img alt="" loading="lazy" src="${esc(posterUrl(m))}"><div><b>${esc(m.title)}</b> ${m.year ? `<span class="muted">${m.year}</span>` : ""}<div class="ov">${esc(m.overview || "")}</div></div>`;
     li.addEventListener("click", () => choose(m));
     ul.appendChild(li);
   }
 }
-
 async function choose(m) {
-  const it = dialogItem;
-  it.match = m; it.confidence = 1; it.selected = true; it.error = null; it.result = null;
-  if (m.kind === "tv") {
-    const season = parseInt($("#md-season").value);
+  const items = [...dialogItems];
+  // A title picked for one file also goes to other unsorted, unsure files detected with the same name.
+  if (items.length === 1) {
+    const t = items[0].guess.title.toLowerCase();
+    state.items.forEach((o) => { if (!items.includes(o) && o.result?.status !== "done" && o.guess.title.toLowerCase() === t && (!o.match || o.confidence < state.threshold)) items.push(o); });
+  }
+  items.forEach((it) => { it.match = m; it.confidence = 1; it.selected = true; it.error = null; it.result = null; it.plan = null; });
+  if (dialogItems.length === 1 && m.kind === "tv") {
+    const s = parseInt($("#md-season").value);
     const eps = $("#md-episodes").value.split(/[,\s-]+/).map((x) => parseInt(x)).filter((x) => !isNaN(x));
-    it.overrides = { season: isNaN(season) ? undefined : season, episodes: eps.length ? eps : undefined };
-  } else it.overrides = {};
-  // Season packs: the same pick applies to every other file detected as the same show/movie name.
-  const same = state.items.filter((o) => o !== it && o.result?.status !== "done" && o.guess.title.toLowerCase() === it.guess.title.toLowerCase()
-    && (o.guess.kind === "movie") === (m.kind === "movie") && !(o.match && o.match.id === m.id && o.confidence >= state.threshold));
-  same.forEach((o) => { o.match = m; o.confidence = 1; o.selected = true; o.error = null; o.overrides = {}; });
+    dialogItems[0].overrides = { season: isNaN(s) ? undefined : s, episodes: eps.length ? eps : undefined };
+  }
   $("#match-dialog").close();
-  await preview([it, ...same]);
+  render();
+  await preview(items);
 }
+
+/* ---------- details drawer ---------- */
+async function openDetails(it) {
+  const body = $("#details-body");
+  body.innerHTML = `<div class="dlg"><div><span class="spinner"></span> Loading what was found</div></div>`;
+  $("#details").showModal();
+  try {
+    const d = await api("POST", "/api/details", jobFor(it));
+    const m = d.meta;
+    const img = (url) => url ? `/api/poster?provider=${encodeURIComponent(d.site)}&url=${encodeURIComponent(url)}&title=${encodeURIComponent(m.title)}` : "";
+    const facts = [
+      ["Site", `${siteLabel(d.site)} #${m.id}`], ["Year", m.year], ["Released", m.release_date || m.premiered],
+      ["Runtime", m.runtime ? m.runtime + " min" : ""], ["Rating", m.rating ? (+m.rating).toFixed(1) + " / 10" : ""],
+      ["Genres", (m.genres || []).join(", ")], [d.kind === "movie" ? "Studios" : "Network", d.kind === "movie" ? (m.studios || []).join(", ") : m.network],
+      ["Status", m.status], ["Original title", m.original_title && m.original_title !== m.title ? m.original_title : ""],
+      ["IMDb", m.imdb_id], ["TMDB", m.tmdb_id], ["TheTVDB", m.tvdb_id], ["TVmaze", m.tvmaze_id],
+    ].filter(([, v]) => v);
+    const art = [["Poster", m.poster_url], ["Fanart", m.fanart_url], ...Object.entries(m.extra_art || {}), ...Object.entries(m.season_posters || {}).map(([n, u]) => [`Season ${n}`, u])].filter(([, u]) => u);
+    const eps = (d.episodes || []).map((e) => `<div class="ep"><b>S${pad(e.season)}E${pad(e.episode)} ${esc(e.title || "No title on this site")}</b>${e.aired ? ` <span class="muted small">aired ${esc(e.aired)}</span>` : ""}${e.overview ? `<div class="muted small">${esc(e.overview)}</div>` : ""}</div>`).join("");
+    const ops = d.plan ? d.plan.ops.map((o) => `<li><span class="k">${esc(o.kind)}</span><span class="mono">${esc(libRel(o.dst))}${o.exists ? " (already there, kept)" : ""}</span></li>`).join("") : "";
+    const posterSrc = img(m.poster_url) || `/api/poster?provider=fake&title=${encodeURIComponent(m.title)}`;
+    body.innerHTML = `
+      <div class="hero" style="${m.fanart_url ? `background-image:url('${esc(img(m.fanart_url))}')` : ""}"><button class="close" aria-label="Close">✕</button></div>
+      <div class="dhead"><img class="poster" alt="" src="${esc(posterSrc)}"><div><h2>${esc(m.title)}</h2><div class="muted">${d.kind === "movie" ? "Movie" : "TV show"}${m.year ? " · " + m.year : ""}</div></div></div>
+      <div class="dbody">
+        ${m.tagline ? `<div><i>${esc(m.tagline)}</i></div>` : ""}
+        ${m.overview ? `<div>${esc(m.overview)}</div>` : `<div class="muted">This site has no plot summary.</div>`}
+        <dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+        ${eps ? `<div><h4>This file</h4><div class="eps">${eps}</div></div>` : ""}
+        ${art.length ? `<div><h4>Artwork found</h4><div class="arts">${art.map(([k, u]) => `<figure><img alt="" loading="lazy" src="${esc(img(u))}">${esc(k)}</figure>`).join("")}</div></div>` : ""}
+        ${ops ? `<div><h4>Files it will write</h4><ul class="oplist">${ops}</ul></div>` : `<div class="muted">${esc(d.plan_error || "")}</div>`}
+        ${(d.nfo || []).map((n) => `<details><summary>${esc(n.path.split("/").pop())}</summary><pre>${esc(n.text)}</pre></details>`).join("")}
+      </div>`;
+  } catch (e) {
+    body.innerHTML = `<div class="dlg"><button class="btn close" style="justify-self:end">Close</button><div>${esc(e.message)}</div></div>`;
+  }
+  $(".close", body)?.addEventListener("click", () => $("#details").close());
+}
+$("#details").addEventListener("click", (e) => { if (e.target.id === "details") $("#details").close(); });
 
 /* ---------- history ---------- */
 async function loadHistory() {
   const rows = await api("GET", "/api/history");
-  const tbody = $("#history tbody");
-  tbody.innerHTML = rows.length ? "" : `<tr><td colspan="5" class="muted">Nothing sorted yet.</td></tr>`;
+  const box = $("#history");
+  box.innerHTML = rows.length ? "" : `<div class="empty-state">Nothing sorted yet.</div>`;
   for (const e of rows) {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td class="small">${new Date(e.time * 1000).toLocaleString()}</td><td>${esc(e.title)}</td><td>${esc(e.mode)}</td>
-      <td class="mono">${esc(e.target)}<div class="muted">from ${esc(e.source)}</div></td>
-      <td>${e.undone ? `<span class="muted">undone</span>` : `<button>Undo</button>`}</td>`;
-    $("button", tr)?.addEventListener("click", async () => {
-      if (!confirm(`Undo "${e.title}"?`)) return;
-      try {
-        const r = await api("POST", `/api/undo/${e.id}`);
-        if (r.problems.length) alert(r.problems.join("\n"));
-      } catch (err) { alert(err.message); }
+    const r = document.createElement("div");
+    r.className = "hrow";
+    r.innerHTML = `<div><div class="t">${esc(e.title)}</div><div class="mono muted">${esc(libRel(e.target))}</div><div class="small muted">${new Date(e.time * 1000).toLocaleString()} · ${esc(e.mode)} · from ${esc(e.source.split("/").pop())}</div></div>
+      <div>${e.undone ? `<span class="muted small">Undone</span>` : `<button class="btn">Undo</button>`}</div>`;
+    $("button", r)?.addEventListener("click", async () => {
+      if (!confirm(`Put "${e.title}" back where it came from?`)) return;
+      try { const res = await api("POST", `/api/undo/${e.id}`); toast(res.problems.length ? res.problems.join(" ") : "Undone"); } catch (err) { toast(err.message); }
       loadHistory();
     });
-    tbody.appendChild(tr);
+    box.appendChild(r);
   }
 }
 
 /* ---------- settings ---------- */
+const KEY_FIELDS = { tmdb: "tmdb_api_key", tvdb: "tvdb_api_key", trakt: "trakt_client_id", omdb: "omdb_api_key" };
 async function loadSettings() {
-  const c = await api("GET", "/api/config");
-  state.config = c;
-  const f = $("#settings-form");
-  for (const el of f.elements) {
-    if (!el.name || !(el.name in c)) continue;
-    if (el.type === "checkbox") el.checked = !!c[el.name];
-    else if (el.name === "source_dirs") el.value = c.source_dirs.join(", ");
-    else if (el.name === "tmdb_api_key") { el.value = ""; el.placeholder = c.tmdb_api_key ? "saved (leave empty to keep)" : "not set"; }
-    else el.value = c[el.name];
-  }
-  showProvider(c);
+  const [c, sites] = await Promise.all([api("GET", "/api/config"), api("GET", "/api/sites")]);
+  state.config = c; state.sites = sites;
+  const opt = (kind, cur) => `<option value="auto">Automatic</option>` + sites.sites.filter((s) => s[kind]).map((s) => `<option value="${s.id}" ${s.id === cur ? "selected" : ""}>${esc(s.label)}${s.ready ? "" : " (needs key)"}</option>`).join("");
+  $("#f-movie-site").innerHTML = opt("movies", c.movie_provider);
+  $("#f-tv-site").innerHTML = opt("tv", c.tv_provider);
+  $("#site-keys").innerHTML = sites.sites.filter((s) => s.id !== "fake").map((s) => {
+    const cover = [s.movies && "movies", s.tv && "TV"].filter(Boolean).join(" and ");
+    const field = KEY_FIELDS[s.id];
+    const input = field ? `<input type="password" name="${field}" id="f-${field}" placeholder="${c[field] ? "saved, leave empty to keep" : "not set"}">` : `<span class="muted small">No key needed</span>`;
+    const pin = s.id === "tvdb" ? `<input type="password" name="tvdb_pin" id="f-tvdb_pin" placeholder="${c.tvdb_pin ? "PIN saved" : "Subscriber PIN, if your key needs one"}" style="margin-top:6px">` : "";
+    return `<div class="site"><div><div class="nm">${esc(s.label)}</div><div class="cov">${cover}</div>${s.key_url && field ? `<a href="${esc(s.key_url)}" target="_blank" rel="noopener">Get a key</a>` : ""}</div><div style="display:grid">${input}${pin}</div></div>`;
+  }).join("");
+  $("#f-fanart").placeholder = c.fanart_api_key ? "saved, leave empty to keep" : "not set";
+  $("#f-source").value = c.source_dirs.join(", ");
+  $("#f-movies").value = c.movies_dir; $("#f-tv").value = c.tv_dir;
+  $("#f-lang").value = c.language; $("#f-nfo").checked = c.write_nfo; $("#f-img").checked = c.download_images;
+  $("#f-mode").value = c.mode; $("#f-min").value = c.min_video_mb; $("#f-mt").value = c.movie_template; $("#f-et").value = c.episode_template;
+  showHeader(c, sites);
 }
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -274,21 +412,30 @@ $("#settings-form").addEventListener("submit", async (e) => {
     if (!el.name) continue;
     if (el.type === "checkbox") body[el.name] = el.checked;
     else if (el.type === "number") body[el.name] = parseInt(el.value) || 0;
-    else if (el.name === "tmdb_api_key") { if (el.value) body.tmdb_api_key = el.value; }
+    else if (el.type === "password") { if (el.value) body[el.name] = el.value; }
     else body[el.name] = el.value;
   }
+  try { await api("PUT", "/api/config", body); $("#settings-msg").textContent = "Saved."; loadSettings(); browse(null); }
+  catch (err) { $("#settings-msg").textContent = err.message; }
+});
+$("#password-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
   try {
-    await api("PUT", "/api/config", body);
-    $("#settings-msg").textContent = "Saved.";
-    loadSettings(); browse(null);
-  } catch (err) { $("#settings-msg").textContent = err.message; }
+    await api("POST", "/api/password", { current: $("#pw-current").value, new: $("#pw-new").value });
+    $("#pw-msg").textContent = "Password changed. Other devices are signed out.";
+    $("#pw-current").value = $("#pw-new").value = "";
+  } catch (err) { $("#pw-msg").textContent = err.message; }
 });
 
-function showProvider(c) {
-  const p = c.provider === "auto" ? (c.tmdb_api_key ? "TMDB" : "TVmaze (TV only; add a TMDB key for movies)") : c.provider;
-  $("#provider-badge").textContent = `Metadata: ${p}`;
+function showHeader(c, sites) {
+  const mv = sites.movie ? siteLabel(sites.movie) : "none yet (add a key)";
+  const tv = sites.tv ? siteLabel(sites.tv) : "none yet";
+  $("#site-pill").innerHTML = `Movies: ${esc(mv)}<br>TV: ${esc(tv)}${sites.fanart ? "<br>+ Fanart.tv artwork" : ""}`;
   $("#mode").value = c.mode;
+  if (c.user && !c.auth_disabled) { $("#who").hidden = false; $("#who-name").textContent = c.user; }
+  $("#account-note").textContent = c.auth_disabled ? "Sign-in is turned off (MM_AUTH_DISABLED)." : `Signed in as ${c.user}.`;
 }
 
-api("GET", "/api/config").then(showProvider).catch(() => {});
+Promise.all([api("GET", "/api/config"), api("GET", "/api/sites")]).then(([c, s]) => { state.config = c; state.sites = s; showHeader(c, s); }).catch(() => {});
 browse(null);
+}

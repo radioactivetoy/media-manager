@@ -134,7 +134,7 @@ class Organizer:
             ops.append(Op("subtitle", str(dst_video.with_name(name)), src=str(sp)))
 
     def _plan_movie(self, job, src: Path, provider) -> Plan:
-        m = provider.movie(job["id"])
+        m = self.providers.movie(job["provider"], job["id"])
         rel = naming.render(self.s.movie_template, title=m.title, year=m.year or "", edition=job.get("edition") or "")
         dst = Path(self.s.movies_dir) / (rel + src.suffix.lower())
         if job.get("part"):
@@ -156,7 +156,7 @@ class Organizer:
             nfo_dst = dst.with_suffix(".nfo") if not job.get("part") else folder / "movie.nfo"
             plan.ops.append(Op("nfo", str(nfo_dst), content=nfo.movie_nfo(m), shared=bool(job.get("part"))))
         if self.s.download_images:
-            for kind, url in (("poster", m.poster_url), ("fanart", m.fanart_url)):
+            for kind, url in (("poster", m.poster_url), ("fanart", m.fanart_url), *m.extra_art.items()):
                 if url:
                     plan.ops.append(Op("image", str(folder / kind), url=url, shared=True))
         if not m.year:
@@ -164,7 +164,7 @@ class Organizer:
         return plan
 
     def _plan_episode(self, job, src: Path, provider) -> Plan:
-        show = provider.show(job["id"])
+        show = self.providers.show(job["provider"], job["id"])
         season = job.get("season")
         episodes = list(job.get("episodes") or [])
         warnings = []
@@ -199,7 +199,7 @@ class Organizer:
             plan.ops.append(Op("nfo", str(dst.with_suffix(".nfo")), content=nfo.episode_nfo(show, metas)))
             plan.ops.append(Op("nfo", str(show_root / "tvshow.nfo"), content=nfo.show_nfo(show), shared=True))
         if self.s.download_images:
-            for kind, url in (("poster", show.poster_url), ("fanart", show.fanart_url)):
+            for kind, url in (("poster", show.poster_url), ("fanart", show.fanart_url), *show.extra_art.items()):
                 if url:
                     plan.ops.append(Op("image", str(show_root / kind), url=url, shared=True))
             if show.season_posters.get(season):
@@ -320,7 +320,8 @@ class Organizer:
         self._mark_undone(entry_id)
         return {"status": "undone", "title": entry["title"], "problems": problems}
 
-    ARTWORK_RE = re.compile(r"^(poster|fanart|season\d+-poster|season-specials-poster)\.(jpg|png|webp)$|^(tvshow|movie)\.nfo$")
+    ARTWORK_RE = re.compile(r"^(poster|fanart|clearlogo|clearart|banner|landscape|season\d+-poster|season-specials-poster)"
+                            r"\.(jpg|png|webp)$|^(tvshow|movie)\.nfo$")
 
     def _remove_orphan_artwork(self, folder: Path):
         if not folder.is_dir() or any(p.is_file() and p.suffix.lower() in VIDEO_EXTS for p in folder.rglob("*")):

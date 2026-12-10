@@ -37,7 +37,7 @@ This is the layout Plex, Jellyfin, Emby and Kodi all read. The naming templates 
 
 ## How it decides
 
-1. **Scan**: every video under the chosen folder is read from its file name (with [guessit](https://github.com/guessit-io/guessit)),
+1. **Scan**: every video in the chosen folder, and in all its subfolders unless you switch off *Include subfolders*, is read from its file name (with [guessit](https://github.com/guessit-io/guessit)),
    using the release folder name when the file name is poor (`sparks-madmax720.mkv`). Samples, `incomplete/`
    folders, `.part`/`.!qB` files and junk are ignored; RAR releases are flagged for extracting.
 2. **Match**: the title is searched on the metadata site and the best hit gets a confidence score. Matches of
@@ -51,10 +51,27 @@ This is the layout Plex, Jellyfin, Emby and Kodi all read. The naming templates 
 | Site | Covers | Key |
 |---|---|---|
 | [TMDB](https://www.themoviedb.org/settings/api) | movies and TV | free API key (v3 key or v4 read token) |
-| [TVmaze](https://www.tvmaze.com/api) | TV only | none |
+| [TheTVDB](https://thetvdb.com/api-information) | TV and movies, best episode ordering | API key (+ subscriber PIN for user keys) |
+| [TVmaze](https://www.tvmaze.com/api) | TV | none |
+| [Trakt](https://trakt.tv/oauth/applications) | movies and TV (no artwork) | free Client ID |
+| [OMDb](https://www.omdbapi.com/apikey.aspx) | IMDb data, movies and TV | free key, 1,000 lookups a day |
+| [AniList](https://anilist.co) | anime series and films, absolute episode numbers | none |
+| [Fanart.tv](https://fanart.tv/get-an-api-key/) | extra artwork for any site: clear logo, clear art, banner, landscape, season posters | free key |
 
-With **Automatic** (the default), TMDB is used for everything once a key is set; without a key, TV uses TVmaze
-and movies ask for a key. The **Offline demo catalog** works with no network, for trying the app on test data.
+Pick the site for movies and for TV in Settings. **Automatic** takes the first site with a key (movies: TMDB,
+TheTVDB, Trakt, OMDb; TV: TMDB, TheTVDB, TVmaze). The Change dialog can search any site for one title, which is
+how you'd use AniList for an anime batch. AniDB is not included: its API needs a registered client and bans
+clients that query too fast. The **Offline demo catalog** works with no network, for trying the app on test data.
+
+**Details** on each title shows everything that was gathered before you sort: plot, IDs, ratings, the episode
+data for that file, all artwork found, the exact files it will write and the .nfo text.
+
+## Login
+
+The first visit asks you to create a user name and password (stored as a salted hash in `/config/auth.json`).
+Sessions last 30 days. Change the password in Settings, or reset it from the NAS shell:
+`docker exec -it mediamgr mediamgr set-password <user>`. Set `MM_AUTH_USER`/`MM_AUTH_PASSWORD` to manage the
+account from the container settings instead, or `MM_AUTH_DISABLED=1` only if a reverse proxy already handles login.
 
 ## Run it
 
@@ -87,10 +104,12 @@ hardlinks work, so a torrent can keep seeding the original while the library get
 | `MM_TV_DIR` | `/media/tv` | TV library |
 | `MM_CONFIG_DIR` | `/config` | settings.json and history.jsonl |
 | `MM_MODE` | `move` | `move`, `hardlink` (falls back to copy across disks) or `copy` |
-| `MM_PROVIDER` | `auto` | `auto`, `tmdb`, `tvmaze`, `fake` |
-| `TMDB_API_KEY` | | TMDB key |
+| `MM_MOVIE_PROVIDER` / `MM_TV_PROVIDER` | `auto` | site for movies / TV: `tmdb`, `tvdb`, `tvmaze` (TV), `trakt`, `omdb`, `anilist` |
+| `MM_PROVIDER` | `auto` | force one site for both (`fake` = offline demo catalog) |
+| `TMDB_API_KEY`, `TVDB_API_KEY`, `TVDB_PIN`, `TRAKT_CLIENT_ID`, `OMDB_API_KEY`, `FANART_API_KEY` | | site keys (can also be entered in Settings) |
 | `MM_LANGUAGE` | `en-US` | language for titles and plots (TMDB) |
-| `MM_AUTH_USER` / `MM_AUTH_PASSWORD` | | turn on a login for the web page |
+| `MM_AUTH_USER` / `MM_AUTH_PASSWORD` | | manage the login from the environment |
+| `MM_AUTH_DISABLED` | | `1` turns the login off |
 | `UMASK` | `002` | permissions of created files |
 
 Anything changed in the Settings page is saved to `/config/settings.json` and wins over the environment.
@@ -98,12 +117,13 @@ Anything changed in the Settings page is saved to `/config/settings.json` and wi
 ## Command line
 
 ```sh
-mediamgr scan /media/incoming            # what's there and what it matches
+mediamgr scan /media/incoming            # what's there and what it matches (--no-recursive: this folder only)
 mediamgr sort /media/incoming            # dry run: shows where things would go
 mediamgr sort /media/incoming --yes      # sort everything matched with >= 80% confidence
 mediamgr sort "/media/incoming/Some.Show.S01E01.mkv" --yes --mode hardlink
 mediamgr history
 mediamgr undo <id>
+mediamgr set-password <user>             # create or reset the web login
 ```
 
 Inside the container: `docker exec mediamgr mediamgr sort /media/incoming --yes`. qBittorrent can call this on
@@ -129,8 +149,8 @@ MM_PROVIDER=fake MM_FAKE_CATALOG=test-media/catalog.json mediamgr serve --port 8
 
 ## Known gaps in this first version
 
-- Anime with absolute episode numbers is treated as season 1; long-running shows split into seasons need the
-  season and episode set by hand in the match dialog.
+- Anime with absolute episode numbers is treated as season 1 (matches AniList); for TMDB/TheTVDB seasons, set the
+  season and episode by hand with Edit on that file.
 - Daily shows (named by air date) are looked up by date on TVmaze only.
 - No automatic watching of the incoming folder yet; use the CLI from your torrent client or a cron job.
 - Leftover junk (`.nfo`, `.txt`, `.exe`, tracker images) stays in the download folder; nothing is deleted there.

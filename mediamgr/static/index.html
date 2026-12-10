@@ -4,119 +4,151 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Media Manager</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header>
-  <h1>Media Manager</h1>
-  <nav>
-    <button class="tab active" data-tab="sort">Sort</button>
-    <button class="tab" data-tab="history">History</button>
-    <button class="tab" data-tab="settings">Settings</button>
-  </nav>
-  <span id="provider-badge" class="muted"></span>
-</header>
-
-<main>
-  <section id="tab-sort" class="tabpane active">
-    <aside id="browser">
-      <div class="crumbs" id="crumbs"></div>
-      <ul id="dirlist"></ul>
-      <button id="scan-btn" class="primary" disabled>Scan this folder</button>
-    </aside>
-
-    <div id="results">
-      <div id="banner"></div>
-      <div id="empty" class="empty">
-        <p>Pick a folder on the left and press <b>Scan this folder</b>.</p>
-        <p class="muted">Each video is read from its name, looked up on the metadata site, and shown here with where it will go. Nothing moves until you press <b>Sort</b>.</p>
-      </div>
-      <div id="table-wrap" hidden>
-        <div class="toolbar">
-          <label><input type="checkbox" id="check-all"> All</label>
-          <button id="check-confident" class="link">Select confident matches</button>
-          <span class="grow"></span>
-          <input id="filter" placeholder="Filter…">
-        </div>
-        <table id="items">
-          <thead><tr><th></th><th>File</th><th>Match</th><th>Goes to</th><th></th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <div id="actionbar" hidden>
-        <span id="sel-count">0 selected</span>
-        <label>How: <select id="mode">
-          <option value="move">Move</option>
-          <option value="hardlink">Hardlink (keeps torrents seeding)</option>
-          <option value="copy">Copy</option>
-        </select></label>
-        <button id="preview-btn">Preview</button>
-        <button id="sort-btn" class="primary">Sort selected</button>
-      </div>
+<div class="app">
+  <aside class="rail">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="6" width="28" height="20" rx="4" fill="#ff5266"/><path d="M13 11.5v9l8-4.5z" fill="#fff"/><rect x="5" y="3" width="6" height="2" rx="1" fill="#ff5266"/><rect x="21" y="3" width="6" height="2" rx="1" fill="#ff5266"/></svg>
+      <span>Media Manager</span>
     </div>
-  </section>
+    <button class="nav active" data-page="sort"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M3 12h12M3 17h7"/></svg>Sort</button>
+    <button class="nav" data-page="history"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</button>
+    <button class="nav" data-page="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
+    <div class="spacer"></div>
+    <div class="site-pill" id="site-pill"></div>
+    <div class="who" id="who" hidden><span id="who-name"></span><button id="logout">Sign out</button></div>
+  </aside>
 
-  <section id="tab-history" class="tabpane">
-    <h2>History</h2>
-    <p class="muted">Every sort is logged. Undo puts the files back where they were and removes the .nfo files and artwork it created.</p>
-    <table id="history"><thead><tr><th>When</th><th>Item</th><th>How</th><th>Where</th><th></th></tr></thead><tbody></tbody></table>
-  </section>
+  <main>
+    <section class="page active" id="page-sort">
+      <div class="head">
+        <div>
+          <h1 id="folder-title">Incoming</h1>
+          <div class="crumbs" id="crumbs"></div>
+        </div>
+        <div class="scanbar">
+          <label class="switch" title="Also look inside every folder below this one"><input type="checkbox" id="recursive" checked> Include subfolders</label>
+          <button class="btn primary" id="scan-btn" disabled>Scan this folder</button>
+        </div>
+      </div>
+      <div class="folders" id="folders"></div>
+      <div class="notes" id="notes"></div>
+      <div id="results-area" hidden>
+        <div class="filters" id="filters">
+          <button class="filter active" data-f="all">All<span class="c" id="c-all"></span></button>
+          <button class="filter" data-f="ready">Ready<span class="c" id="c-ready"></span></button>
+          <button class="filter" data-f="check">Check<span class="c" id="c-check"></span></button>
+          <button class="filter" data-f="none">Not found<span class="c" id="c-none"></span></button>
+          <button class="filter" data-f="done">Sorted<span class="c" id="c-done"></span></button>
+          <span class="grow"></span>
+          <input id="search-filter" placeholder="Filter titles" aria-label="Filter titles">
+        </div>
+        <div class="wall" id="wall"></div>
+      </div>
+      <div class="empty-state" id="empty-state">
+        <h2>Choose a folder, then scan it</h2>
+        <p>Each video is recognised from its name and looked up on your metadata sites. You check the matches here; nothing moves until you press Sort.</p>
+      </div>
+    </section>
 
-  <section id="tab-settings" class="tabpane">
-    <h2>Settings</h2>
-    <form id="settings-form">
-      <fieldset>
-        <legend>Folders (paths inside the container)</legend>
-        <label>Incoming folders <small>comma separated</small><input name="source_dirs"></label>
-        <label>Movies library<input name="movies_dir"></label>
-        <label>TV library<input name="tv_dir"></label>
-      </fieldset>
-      <fieldset>
-        <legend>Metadata</legend>
-        <label>Site
-          <select name="provider">
-            <option value="auto">Automatic (TMDB if a key is set, otherwise TVmaze for TV)</option>
-            <option value="tmdb">TMDB (movies and TV)</option>
-            <option value="tvmaze">TVmaze (TV only, no key)</option>
-            <option value="fake">Offline demo catalog</option>
-          </select></label>
-        <label>TMDB API key <small>free at themoviedb.org → Settings → API</small><input name="tmdb_api_key" type="password" autocomplete="off"></label>
-        <label>Language<input name="language" placeholder="en-US"></label>
-        <label class="inline"><input type="checkbox" name="write_nfo"> Write .nfo files (Kodi, Jellyfin, Emby)</label>
-        <label class="inline"><input type="checkbox" name="download_images"> Download poster and fanart</label>
-      </fieldset>
-      <fieldset>
-        <legend>Sorting</legend>
-        <label>Default action
-          <select name="mode"><option value="move">Move</option><option value="hardlink">Hardlink</option><option value="copy">Copy</option></select></label>
-        <label>Movie naming<input name="movie_template"></label>
-        <label>Episode naming<input name="episode_template"></label>
-        <p class="muted small">Fields: {title} {year} {edition} for movies; {show} {year} {season:02d} {episode} {episode_title} for episodes. "/" makes a folder. The file extension is added for you.</p>
-        <label>Ignore videos smaller than (MB)<input name="min_video_mb" type="number" min="0"></label>
-      </fieldset>
-      <button class="primary" type="submit">Save</button> <span id="settings-msg" class="muted"></span>
-    </form>
-  </section>
-</main>
+    <section class="page" id="page-history">
+      <h1>History</h1>
+      <p class="muted">Every sort is logged. Undo puts the files back and removes the .nfo files and artwork it wrote.</p>
+      <div class="list" id="history"></div>
+    </section>
+
+    <section class="page" id="page-settings">
+      <h1>Settings</h1>
+      <form id="settings-form" class="panels" autocomplete="off">
+        <div class="panel">
+          <h2>Folders</h2>
+          <p class="muted small" style="margin:0">Paths inside the container.</p>
+          <label class="field">Incoming folders <small>separate several with commas</small><input name="source_dirs" id="f-source"></label>
+          <div class="two">
+            <label class="field">Movies library<input name="movies_dir" id="f-movies"></label>
+            <label class="field">TV library<input name="tv_dir" id="f-tv"></label>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Metadata sites</h2>
+          <div class="two">
+            <label class="field">Movies from<select name="movie_provider" id="f-movie-site"></select></label>
+            <label class="field">TV shows from<select name="tv_provider" id="f-tv-site"></select></label>
+          </div>
+          <p class="muted small" style="margin:0">Automatic uses the first site below that has a key. Any site can also be picked per title in the Change dialog. Use AniList for anime.</p>
+          <div class="sites" id="site-keys"></div>
+          <div class="site">
+            <div><div class="nm">Fanart.tv</div><div class="cov">extra artwork for any site: logos, clear art, banners</div><a href="https://fanart.tv/get-an-api-key/" target="_blank" rel="noopener">Get a key</a></div>
+            <input type="password" name="fanart_api_key" id="f-fanart" placeholder="not set">
+          </div>
+          <label class="field">Language <small>for titles and plots where the site supports it</small><input name="language" id="f-lang" placeholder="en-US" style="max-width:160px"></label>
+          <label class="check"><input type="checkbox" name="write_nfo" id="f-nfo"> Write .nfo files (Kodi, Jellyfin, Emby)</label>
+          <label class="check"><input type="checkbox" name="download_images" id="f-img"> Download posters and artwork</label>
+        </div>
+        <div class="panel">
+          <h2>Sorting</h2>
+          <div class="two">
+            <label class="field">Default action<select name="mode" id="f-mode"><option value="move">Move</option><option value="hardlink">Hardlink</option><option value="copy">Copy</option></select></label>
+            <label class="field">Ignore videos smaller than (MB)<input name="min_video_mb" id="f-min" type="number" min="0"></label>
+          </div>
+          <label class="field">Movie naming<input name="movie_template" id="f-mt" class="mono"></label>
+          <label class="field">Episode naming<input name="episode_template" id="f-et" class="mono"></label>
+          <p class="muted small" style="margin:0">Movies: {title} {year} {edition}. Episodes: {show} {year} {season:02d} {episode} {episode_title}. A "/" makes a folder; the file extension is added for you.</p>
+        </div>
+        <div class="row"><button class="btn primary" type="submit">Save settings</button><span id="settings-msg" class="muted"></span></div>
+      </form>
+      <form id="password-form" class="panels" autocomplete="off">
+        <div class="panel">
+          <h2>Account</h2>
+          <p class="muted small" style="margin:0" id="account-note"></p>
+          <div class="two">
+            <label class="field">Current password<input type="password" id="pw-current" autocomplete="current-password"></label>
+            <label class="field">New password <small>8 characters or more</small><input type="password" id="pw-new" autocomplete="new-password"></label>
+          </div>
+          <div class="row"><button class="btn" type="submit">Change password</button><span id="pw-msg" class="muted"></span></div>
+        </div>
+      </form>
+    </section>
+  </main>
+</div>
+
+<div class="actionbar" id="actionbar" hidden>
+  <span class="count" id="sel-count">0 selected</span>
+  <select id="mode" aria-label="How to sort">
+    <option value="move">Move into library</option>
+    <option value="hardlink">Hardlink (keeps seeding)</option>
+    <option value="copy">Copy into library</option>
+  </select>
+  <button class="btn primary" id="sort-btn">Sort selected</button>
+</div>
 
 <dialog id="match-dialog">
-  <form method="dialog" id="match-form">
-    <h3>Find the right title</h3>
-    <p id="md-file" class="muted small mono"></p>
+  <form method="dialog" class="dlg" id="match-form">
+    <h2>Find the right title</h2>
+    <div class="muted small mono" id="md-file"></div>
     <div class="row">
-      <select id="md-kind"><option value="movie">Movie</option><option value="tv">TV show</option></select>
-      <input id="md-query" class="grow" placeholder="Title">
-      <input id="md-year" type="number" placeholder="Year" style="width:6em">
-      <button id="md-search" type="button">Search</button>
+      <select id="md-kind" aria-label="Type"><option value="movie">Movie</option><option value="tv">TV show</option></select>
+      <select id="md-site" aria-label="Site"></select>
+    </div>
+    <div class="row">
+      <input id="md-query" class="grow" placeholder="Title" aria-label="Title">
+      <input id="md-year" type="number" placeholder="Year" style="width:6.5em" aria-label="Year">
+      <button class="btn" id="md-search" type="button">Search</button>
     </div>
     <div class="row" id="md-episode-row">
-      <label>Season <input id="md-season" type="number" min="0" style="width:5em"></label>
-      <label>Episode(s) <input id="md-episodes" placeholder="5 or 1,2" style="width:7em"></label>
+      <label class="small">Season <input id="md-season" type="number" min="0" style="width:5em"></label>
+      <label class="small">Episode(s) <input id="md-episodes" placeholder="5 or 1,2" style="width:7em"></label>
+      <span class="muted small">applies to this file only</span>
     </div>
-    <ul id="md-results"></ul>
-    <div class="row end"><button value="cancel">Cancel</button></div>
+    <ul class="results" id="md-results"></ul>
+    <div class="row" style="justify-content:flex-end"><button class="btn" value="cancel">Cancel</button></div>
   </form>
 </dialog>
+
+<dialog id="details" class="drawer"><div id="details-body"></div></dialog>
 
 <script src="/static/app.js"></script>
 </body>

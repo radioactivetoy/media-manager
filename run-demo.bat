@@ -28,7 +28,8 @@ set MM_PROVIDER=fake
 set MM_FAKE_CATALOG=%CD%\test-media\catalog.json
 
 echo.
-echo Open http://localhost:8080 in your browser. Press Ctrl+C here to stop.
+echo Open http://localhost:8080 in your browser. The first visit asks you to create a login.
+echo Press Ctrl+C here to stop.
 echo To start again from an untouched library: run-demo.bat fresh
 start "" http://localhost:8080
 mediamgr serve --host 127.0.0.1 --port 8080

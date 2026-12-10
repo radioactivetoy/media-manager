@@ -7,6 +7,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 VALID_MODES = ("move", "copy", "hardlink")
+SECRET_FIELDS = ("tmdb_api_key", "tvdb_api_key", "tvdb_pin", "omdb_api_key", "trakt_client_id", "fanart_api_key")
+MOVIE_SITES = ("auto", "tmdb", "tvdb", "trakt", "omdb", "anilist", "fake")
+TV_SITES = ("auto", "tmdb", "tvdb", "tvmaze", "trakt", "omdb", "anilist", "fake")
 
 
 def _split(value: str) -> list[str]:
@@ -21,8 +24,15 @@ class Settings:
     config_dir: str = "/config"
     # move: rename in place / move across disks. hardlink: keeps the torrent seeding, falls back to copy across disks.
     mode: str = "move"
-    provider: str = "auto"  # auto | tmdb | tvmaze | fake
+    provider: str = "auto"  # legacy/global override: anything but auto forces that site for both kinds
+    movie_provider: str = "auto"
+    tv_provider: str = "auto"
     tmdb_api_key: str = ""
+    tvdb_api_key: str = ""
+    tvdb_pin: str = ""
+    omdb_api_key: str = ""
+    trakt_client_id: str = ""
+    fanart_api_key: str = ""  # optional: extra artwork (logos, clear art, banners) for any site
     language: str = "en-US"
     write_nfo: bool = True
     download_images: bool = True
@@ -36,7 +46,8 @@ class Settings:
 
     def public(self) -> dict:
         data = asdict(self)
-        data["tmdb_api_key"] = "set" if self.tmdb_api_key else ""
+        for k in SECRET_FIELDS:
+            data[k] = "set" if data[k] else ""
         return data
 
     def save(self) -> None:
@@ -47,8 +58,10 @@ class Settings:
         for key, value in changes.items():
             if key not in self.__dataclass_fields__ or key == "config_dir":
                 continue
-            if key == "tmdb_api_key" and value in ("set", None):
+            if key in SECRET_FIELDS and value in ("set", None):
                 continue  # UI echoes the masked value back
+            if key == "movie_provider" and value not in MOVIE_SITES or key == "tv_provider" and value not in TV_SITES:
+                raise ValueError(f"unknown site {value!r}")
             if key == "mode" and value not in VALID_MODES:
                 raise ValueError(f"mode must be one of {VALID_MODES}")
             if key == "source_dirs" and isinstance(value, str):
@@ -66,7 +79,14 @@ def load_settings() -> Settings:
     s.config_dir = env.get("MM_CONFIG_DIR", s.config_dir)
     s.mode = env.get("MM_MODE", s.mode)
     s.provider = env.get("MM_PROVIDER", s.provider)
+    s.movie_provider = env.get("MM_MOVIE_PROVIDER", s.movie_provider)
+    s.tv_provider = env.get("MM_TV_PROVIDER", s.tv_provider)
     s.tmdb_api_key = env.get("TMDB_API_KEY", s.tmdb_api_key)
+    s.tvdb_api_key = env.get("TVDB_API_KEY", s.tvdb_api_key)
+    s.tvdb_pin = env.get("TVDB_PIN", s.tvdb_pin)
+    s.omdb_api_key = env.get("OMDB_API_KEY", s.omdb_api_key)
+    s.trakt_client_id = env.get("TRAKT_CLIENT_ID", s.trakt_client_id)
+    s.fanart_api_key = env.get("FANART_API_KEY", s.fanart_api_key)
     s.language = env.get("MM_LANGUAGE", s.language)
     if s.settings_file.exists():
         try:

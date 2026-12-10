@@ -131,11 +131,19 @@ def _skipped(rel_parts) -> bool:
     return any(p.lower() in SKIP_DIRS for p in rel_parts)
 
 
-def scan(root: str | Path, min_mb: int = 0) -> dict:
-    """Returns {"items": [...], "archives": [...]}: sortable videos, plus RAR/ZIP sets that need extracting first."""
+def scan(root: str | Path, min_mb: int = 0, recursive: bool = True) -> dict:
+    """Returns {"items": [...], "archives": [...]}: sortable videos, plus RAR/ZIP sets that need extracting first.
+    recursive=False looks only at the files directly in the folder (plus their Sample/Featurettes helpers)."""
     root = Path(root)
     base = root.parent if root.is_file() else root
-    paths = [root] if root.is_file() else sorted(root.rglob("*"))
+    if root.is_file():
+        paths = [root]
+    elif recursive:
+        paths = sorted(root.rglob("*"))
+    else:
+        paths = sorted(p for p in root.iterdir())
+        for d in [p for p in paths if p.is_dir() and (p.name.lower() in EXTRA_DIRS or p.name.lower() in SAMPLE_DIRS)]:
+            paths += sorted(d.iterdir())
     mains: list[Path] = []
     extras: list[tuple[Path, str]] = []
     archive_dirs: dict[Path, list[str]] = {}
