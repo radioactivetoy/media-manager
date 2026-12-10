@@ -9,6 +9,9 @@ Media Manager is one container. It needs four folders:
 | `/media/tv` | the TV library |
 | `/config` | the app's own small files: `settings.json`, `auth.json`, `history.jsonl` |
 
+These are the defaults. Mount more folders if you like (for example `/media/kids-movies` or a second download
+folder) and add them in Settings under **Folders**, each with a name and a type (Unsorted, Movies or TV shows).
+
 **Tip:** keep downloads and the libraries on the same dataset or share. Then a move is an instant rename, and
 hardlinks work, so a torrent can keep seeding the original while the library gets a clean name. Across two
 datasets a move becomes copy plus delete, and hardlink falls back to copy.

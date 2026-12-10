@@ -49,6 +49,12 @@ function dirUp(p, levels) {
 
 /* ---------- folder tree ---------- */
 const ICON_CARET = `<svg width="12" height="12" viewBox="0 0 12 12"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+const ICON_KIND = {
+  unsorted: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>`,
+  movies: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>`,
+  tv: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 21h8M9 2l3 4 3-4"/></svg>`,
+};
+const KIND_LABEL = { unsorted: "Unsorted", movies: "Movies", tv: "TV shows" };
 const ICON_FOLDER = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg>`;
 const ICON_FILM = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z" fill="currentColor"/></svg>`;
 const treeCache = new Map();  // path -> browse() answer
@@ -62,11 +68,11 @@ async function listing(path) {
 
 async function buildTree() {
   const roots = await listing(null);
-  state.roots = roots.dirs;
+  state.roots = roots.dirs.filter((d) => !d.missing);
   const ul = $("#tree");
   ul.innerHTML = "";
-  for (const d of roots.dirs) ul.appendChild(await treeNode(d));
-  if (!state.cwd && roots.dirs.length) selectFolder(roots.dirs[0].path);
+  for (const d of state.roots) ul.appendChild(await treeNode(d));
+  if (!state.cwd && state.roots.length) selectFolder(state.roots[0].path);
 }
 
 async function treeNode(d) {
@@ -75,10 +81,10 @@ async function treeNode(d) {
   const row = document.createElement("div");
   row.className = "trow" + (d.path === state.cwd ? " sel" : "");
   row.dataset.path = d.path;
-  row.title = d.path;
+  row.title = d.kind ? `${KIND_LABEL[d.kind]}: ${d.path}` : d.path;
   const open = expanded.has(d.path);
   row.innerHTML = `<button class="caret ${d.has_dirs === false && !d.videos ? "none" : ""} ${open ? "open" : ""}" aria-label="Expand">${ICON_CARET}</button>
-    <span class="ticon">${ICON_FOLDER}</span><span class="tname">${esc(d.name)}</span><span class="tcount">${d.videos == null ? "" : d.videos}</span>`;
+    <span class="ticon ${d.kind ? "k-" + d.kind : ""}">${ICON_KIND[d.kind] || ICON_FOLDER}</span><span class="tname">${esc(d.name)}</span><span class="tcount">${d.videos == null ? "" : d.videos}</span>`;
   li.appendChild(row);
   $(".caret", row).addEventListener("click", async (e) => { e.stopPropagation(); await toggle(d.path, li); });
   row.addEventListener("click", () => selectFolder(d.path));
@@ -369,6 +375,7 @@ function jobFor(it) {
     season: it.overrides.season ?? g.season, episodes: it.overrides.episodes ?? g.episodes,
     air_date: g.air_date, part: g.part, edition: g.edition, subtitles: it.subtitles, extras: it.extras,
     refresh: !!it.in_library,
+    library: (it.match.kind === "movie" ? $("#lib-movies") : $("#lib-tv")).value || undefined,
     preset: $("#layout").value || undefined,  // already in the library: overwrite its .nfo and pictures (undo restores them)
   };
 }
@@ -407,11 +414,29 @@ function groups() {
 }
 
 function libRel(path) {
-  const c = state.config;
-  if (c.movies_dir && path.startsWith(c.movies_dir)) return "Movies" + path.slice(c.movies_dir.length);
-  if (c.tv_dir && path.startsWith(c.tv_dir)) return "TV" + path.slice(c.tv_dir.length);
-  return path;
+  // Show a library path with the library's own name in front, e.g. "Kids movies/Up (2009)/Up (2009).mkv".
+  const f = (state.config?.folders || []).filter((x) => path === x.path || path.startsWith(x.path.replace(/[\\/]$/, "") + "/") || path.startsWith(x.path.replace(/[\\/]$/, "") + "\\"))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+  return f ? f.name + path.slice(f.path.replace(/[\\/]$/, "").length) : path;
 }
+/* With one library of a kind it is used; with several, the sort waits until you choose one. */
+function fillLibraries() {
+  const c = state.config;
+  for (const [kind, sel] of [["movies", $("#lib-movies")], ["tv", $("#lib-tv")]]) {
+    const libs = (c.folders || []).filter((f) => f.kind === kind);
+    const cur = sel.value;
+    sel.hidden = libs.length < 2;
+    sel.innerHTML = `<option value="">${kind === "movies" ? "Movies to…" : "TV shows to…"}</option>` + libs.map((f) => `<option value="${esc(f.path)}">${esc(f.name)}</option>`).join("");
+    sel.value = libs.some((f) => f.path === cur) ? cur : "";
+  }
+}
+["#lib-movies", "#lib-tv"].forEach((s) => $(s).addEventListener("change", () => {
+  const kind = s === "#lib-movies" ? "movie" : "tv";
+  const items = state.items.filter((x) => x.match?.kind === kind && x.result?.status !== "done");
+  items.forEach((x) => (x.plan = null));
+  render();
+  preview(items);
+}));
 
 function fileLabel(it) {
   const g = it.guess, ov = it.overrides;
@@ -632,12 +657,19 @@ function updateCount() {
 
 $("#sort-btn").addEventListener("click", async () => {
   const items = state.items.filter((it) => it.selected);
+  const need = [["movie", "#lib-movies", "Movies"], ["tv", "#lib-tv", "TV shows"]]
+    .filter(([k, s]) => !$(s).hidden && !$(s).value && items.some((it) => it.match?.kind === k && !it.in_library));
+  if (need.length) { toast(`Choose the ${need.map((n) => n[2]).join(" and the ")} library first (next to Sort selected).`); $(need[0][1]).focus(); return; }
   const mode = $("#mode").value;
   const verb = { move: "Move", hardlink: "Hardlink", copy: "Copy" }[mode];
-  const lib = items.filter((i) => i.in_library).length;
-  const msg = lib === items.length
-    ? `Update the .nfo files and pictures of ${items.length} file${items.length > 1 ? "s" : ""} already in the library? What is there now is kept, so History can undo it.`
-    : `${verb} ${items.length} file${items.length > 1 ? "s" : ""} into the library?` + (lib ? ` ${lib} already in the library will get new .nfo files and pictures (undo keeps the old ones).` : "");
+  const inLib = items.filter((i) => i.in_library);
+  const moving = inLib.filter((i) => i.plan?.ok && i.plan.target !== i.path).length, lib = inLib.length - moving;
+  const fresh = items.length - inLib.length;
+  const parts = [];
+  if (fresh) parts.push(`${verb} ${fresh} file${fresh > 1 ? "s" : ""} into the library.`);
+  if (moving) parts.push(`Move ${moving} file${moving > 1 ? "s" : ""} already in a library to ${moving > 1 ? "their" : "its"} new place, with ${moving > 1 ? "their" : "its"} .nfo, pictures and subtitles.`);
+  if (lib) parts.push(`Rewrite the .nfo files and pictures of ${lib} file${lib > 1 ? "s" : ""} already in place.`);
+  const msg = parts.join("\n") + (inLib.length ? "\nWhat is replaced is kept, so History can undo it." : "") + "\n\nGo ahead?";
   if (!confirm(msg)) return;
   const btn = $("#sort-btn");
   btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Sorting`;
@@ -888,17 +920,36 @@ async function loadSettings() {
     return `<div class="site"><div><div class="nm">${esc(s.label)}</div><div class="cov">${cover}</div>${s.key_url && field ? `<a href="${esc(s.key_url)}" target="_blank" rel="noopener">Get a key</a>` : ""}</div><div style="display:grid">${input}${pin}</div></div>`;
   }).join("");
   $("#f-fanart").placeholder = c.fanart_api_key ? "saved, leave empty to keep" : "not set";
-  $("#f-source").value = c.source_dirs.join(", ");
-  $("#f-movies").value = c.movies_dir; $("#f-tv").value = c.tv_dir;
+  fillFolderList(c.folders || []);
+  fillLibraries();
   langs = String(c.language || "en-US").split(",").map((x) => x.trim()).filter(Boolean); drawLangs(); $("#f-nfo").checked = c.write_nfo; $("#f-img").checked = c.download_images; $("#f-mi").checked = c.read_media_info !== false;
   $("#f-mode").value = c.mode; $("#f-min").value = c.min_video_mb; $("#f-cache-days").value = c.cache_days ?? 30; $("#f-mt").value = c.movie_template; $("#f-et").value = c.episode_template;
   loadPresets().then(() => fillPresetSelect(c.naming_preset || ""));
   cacheStats();
   showHeader(c, sites);
 }
+function folderRow(f = { name: "", path: "", kind: "unsorted" }) {
+  const row = document.createElement("div");
+  row.className = "folder-row";
+  row.innerHTML = `<input class="fr-name" placeholder="Name, e.g. Kids movies" value="${esc(f.name)}" aria-label="Name">
+    <select class="fr-kind" aria-label="Type">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}" ${k === f.kind ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <input class="fr-path mono" placeholder="/media/..." value="${esc(f.path)}" aria-label="Path" spellcheck="false">
+    <button type="button" class="btn ghost fr-del" title="Remove from the list (the folder itself is not touched)" aria-label="Remove">✕</button>`;
+  $(".fr-del", row).addEventListener("click", () => row.remove());
+  return row;
+}
+function fillFolderList(list) {
+  const box = $("#folder-list");
+  box.innerHTML = `<div class="folder-head muted small"><span>Name</span><span>Type</span><span>Path</span><span></span></div>`;
+  list.forEach((f) => box.appendChild(folderRow(f)));
+}
+$("#add-folder").addEventListener("click", () => { const r = folderRow(); $("#folder-list").appendChild(r); $(".fr-name", r).focus(); });
+const folderValues = () => $$("#folder-list .folder-row").map((r) => ({ name: $(".fr-name", r).value.trim(), kind: $(".fr-kind", r).value, path: $(".fr-path", r).value.trim() }))
+  .filter((f) => f.path);
+
 $("#settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const body = {};
+  const body = { folders: folderValues() };
   for (const el of e.target.elements) {
     if (!el.name) continue;
     if (el.type === "checkbox") body[el.name] = el.checked;

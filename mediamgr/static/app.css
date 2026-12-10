@@ -312,3 +312,10 @@ main{flex:1;min-height:0;display:flex}
 .note.info{border-left-color:var(--muted)}
 .note .btn.ghost{padding:0 4px;color:var(--accent);font-weight:600}
 .panel h3.sub { font-size: 13px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line, #2a2a2a); text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #999); }
+
+.folder-list{display:grid;gap:6px}
+.folder-head,.folder-row{display:grid;grid-template-columns:minmax(120px,1fr) 130px minmax(160px,2fr) 40px;gap:8px;align-items:center}
+.folder-head{padding:0 2px}
+.folder-row .fr-del{min-height:38px;padding:6px 10px}
+@media (max-width:700px){.folder-head{display:none}.folder-row{grid-template-columns:1fr 110px 40px}.folder-row .fr-path{grid-column:1/-1;grid-row:2}}
+.ticon.k-movies,.ticon.k-tv,.ticon.k-unsorted{color:var(--ink)}

@@ -98,13 +98,32 @@ the same batch, it is skipped with a warning.
 **Move** renames the file into the library. **Hardlink** keeps the original for seeding and adds a second name
 in the library at no extra space (only on the same disk; otherwise it copies). **Copy** leaves the original.
 
+### Several libraries
+
+In Settings, under **Folders**, list as many folders as you like. Each has a name (shown in the folder tree) and a
+type: *Unsorted* (incoming downloads), *Movies* or *TV shows*. With one Movies library, movies go there on their
+own. With two or more (say *Movies* and *Kids movies*), a menu appears next to **Sort selected** and the sort waits
+until you choose one; the same goes for TV shows.
+
+### Sorting a title that is already in a library
+
+Tick it and sort again (for example after **Change** or a new naming preset):
+
+- **Same library** (or no library chosen): the video stays where it is, or is renamed if its name changes,
+  and its `.nfo` files and pictures are rewritten.
+- **Another library** chosen in the menu: the video is moved there, whatever the Move/Hardlink/Copy setting,
+  with its own `.nfo`, thumbnail and subtitles. New pictures are written there, and the old folder's pictures
+  are removed once no video is left in it.
+
+Everything replaced or removed is kept in `/config/backup`, so **Undo** in History puts it all back.
+
 ## Data already in a folder (Local files)
 
 Folders that already have Kodi-style `.nfo` files and pictures (from this app, Kodi, Jellyfin, Emby or
 tinyMediaManager) are read as **Local files**: title, year, plot, IDs, poster, fanart, logos, season posters and
 episode data.
 
-- **Library folders:** scanning *Movies library* or *TV library* shows that local data by default, marked
+- **Library folders:** scanning a Movies or TV shows folder shows that local data by default, marked
   *In library*, and nothing is ticked. To replace it, use **Change**, pick a site and a result, tick the title
   and press **Sort selected**: the video stays where it is (or is renamed if the name changes) and its `.nfo`
   files and pictures are overwritten. You can also just pick other pictures in Details and sort to write them.

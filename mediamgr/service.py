@@ -24,8 +24,7 @@ class Service:
 
     # Paths the UI may look at: the configured source folders and the two libraries.
     def roots(self) -> list[Path]:
-        dirs = [*self.settings.source_dirs, self.settings.movies_dir, self.settings.tv_dir]
-        return [Path(d).resolve() for d in dirs if d]
+        return [Path(d).resolve() for d in self.settings.dirs() if d]
 
     def check_path(self, path: str) -> Path:
         p = Path(path).resolve()
@@ -45,7 +44,7 @@ class Service:
         items = []
         errors = set()
         roots = self.roots()
-        libraries = [Path(d).resolve() for d in (self.settings.movies_dir, self.settings.tv_dir) if d]
+        libraries = [Path(d).resolve() for d in self.settings.dirs("movies") + self.settings.dirs("tv")]
         for item in result["items"]:
             d = item.to_dict()
             d.update(match=None, confidence=0.0, candidates=[], error=None)

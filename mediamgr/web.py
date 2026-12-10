@@ -223,18 +223,14 @@ def create_app(service: Service | None = None) -> FastAPI:
     @app.get("/api/browse")
     def api_browse(path: str | None = None):
         if not path:
-            srcs = svc.settings.source_dirs
-            labels = ["Incoming" if len(srcs) == 1 else f"Incoming: {Path(d).name}" for d in srcs] + ["Movies library", "TV library"]
-            roots = [{"name": label, "path": str(p), "videos": None, "has_dirs": True} for label, p in zip(labels, svc.roots())
-                     if p.exists()]
+            roots = [{"name": f["name"], "kind": f["kind"], "path": str(Path(f["path"]).resolve()), "videos": None,
+                      "has_dirs": True, "missing": not Path(f["path"]).is_dir()} for f in svc.settings.folder_list()]
             return {"path": None, "parent": None, "dirs": roots, "videos": []}
         p = svc.check_path(path)
         out = browse(p)
         out["scanned"] = svc.cache.scanned(str(p))
         # Breadcrumb from the configured root down to here, with friendly names for the roots.
-        srcs = svc.settings.source_dirs
-        labels = ["Incoming" if len(srcs) == 1 else f"Incoming: {Path(d).name}" for d in srcs] + ["Movies library", "TV library"]
-        named = dict(zip(svc.roots(), labels))
+        named = {Path(f["path"]).resolve(): f["name"] for f in svc.settings.folder_list()}
         root = max((r for r in svc.roots() if p == r or p.is_relative_to(r)), key=lambda r: len(r.parts))
         crumbs, cur = [], p
         while True:

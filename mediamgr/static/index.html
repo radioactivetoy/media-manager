@@ -58,6 +58,8 @@
           <button class="btn ghost" id="expand-all">Expand all</button>
           <div class="sortctl">
             <span class="count" id="sel-count">0 selected</span>
+            <select id="lib-movies" aria-label="Movies library for this sort" title="Movies library for this sort" hidden></select>
+            <select id="lib-tv" aria-label="TV shows library for this sort" title="TV shows library for this sort" hidden></select>
             <select id="layout" aria-label="Naming preset for this sort" title="Naming preset for this sort"></select>
             <select id="mode" aria-label="How to sort">
               <option value="move">Move</option>
@@ -89,12 +91,9 @@
       <form id="settings-form" class="panels" autocomplete="off">
         <div class="panel">
           <h2>Folders</h2>
-          <p class="muted small" style="margin:0">Paths inside the container.</p>
-          <label class="field">Incoming folders <small>separate several with commas</small><input name="source_dirs" id="f-source"></label>
-          <div class="two">
-            <label class="field">Movies library<input name="movies_dir" id="f-movies"></label>
-            <label class="field">TV library<input name="tv_dir" id="f-tv"></label>
-          </div>
+          <p class="muted small" style="margin:0">Add as many as you like. Each has a name (shown in the folder tree) and a type: <b>Unsorted</b> for incoming downloads, <b>Movies</b> or <b>TV shows</b> for libraries. Paths are inside the container.</p>
+          <div id="folder-list" class="folder-list"></div>
+          <div class="row"><button type="button" class="btn" id="add-folder">Add folder</button></div>
         </div>
         <div class="panel">
           <h2>Metadata sites</h2>

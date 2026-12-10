@@ -50,7 +50,11 @@ def cmd_sort(args):
     jobs, skipped = [], []
     for it in res["items"]:
         if it["match"] and it["confidence"] >= args.min_confidence:
-            jobs.append(make_job(it, it["match"]))
+            job = make_job(it, it["match"])
+            pick = args.movies if job["kind"] == "movie" else args.tv
+            if pick:
+                job["library"] = svc.settings.find_folder(pick, "movies" if job["kind"] == "movie" else "tv")
+            jobs.append(job)
         else:
             skipped.append(f"{it['name']}: " + (f"low confidence {it['confidence']:.0%}" if it["match"] else (it["error"] or "no match")))
     if not args.yes:
@@ -137,6 +141,8 @@ def main(argv=None):
     p.add_argument("--yes", action="store_true")
     p.add_argument("--mode", choices=["move", "copy", "hardlink"])
     p.add_argument("--min-confidence", type=float, default=0.8)
+    p.add_argument("--movies", metavar="LIBRARY", help="name or path of the Movies library (needed when there are several)")
+    p.add_argument("--tv", metavar="LIBRARY", help="name or path of the TV shows library (needed when there are several)")
     p.add_argument("--no-recursive", action="store_true", help="only files directly in this folder")
     p.set_defaults(func=cmd_sort)
     p = sub.add_parser("info", help="show resolution, codecs and audio/subtitle tracks of video files")

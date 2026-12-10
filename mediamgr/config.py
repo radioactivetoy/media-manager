@@ -13,6 +13,10 @@ MOVIE_SITES = ("auto", "tmdb", "tvdb", "trakt", "omdb", "anilist", "fake")
 TV_SITES = ("auto", "tmdb", "tvdb", "tvmaze", "trakt", "omdb", "anilist", "fake")
 
 
+FOLDER_KINDS = ("unsorted", "movies", "tv")
+KIND_NAMES = {"unsorted": "Unsorted", "movies": "Movies", "tv": "TV shows"}
+
+
 def _split(value: str) -> list[str]:
     return [p.strip() for p in value.split(",") if p.strip()]
 
@@ -22,6 +26,9 @@ class Settings:
     source_dirs: list[str] = field(default_factory=lambda: ["/media/incoming"])
     movies_dir: str = "/media/movies"
     tv_dir: str = "/media/tv"
+    # Named folders, each Unsorted (incoming), Movies or TV shows: [{name, path, kind}]. Empty = built from the three
+    # fields above (and their MM_* variables), so older setups keep working.
+    folders: list[dict] = field(default_factory=list)
     config_dir: str = "/config"
     # move: rename in place / move across disks. hardlink: keeps the torrent seeding, falls back to copy across disks.
     mode: str = "move"
@@ -45,12 +52,34 @@ class Settings:
     cache_days: int = 30  # forget scans and lookups not used for this many days (0 = keep until sorted or cleared)
     min_video_mb: int = 0  # ignore videos smaller than this (0 = keep all; samples are skipped by name anyway)
 
+    def folder_list(self) -> list[dict]:
+        if self.folders:
+            return [dict(f) for f in self.folders]
+        out = [{"name": "Incoming" if len(self.source_dirs) == 1 else f"Incoming: {Path(d).name}", "path": d,
+                "kind": "unsorted"} for d in self.source_dirs]
+        if self.movies_dir:
+            out.append({"name": "Movies", "path": self.movies_dir, "kind": "movies"})
+        if self.tv_dir:
+            out.append({"name": "TV shows", "path": self.tv_dir, "kind": "tv"})
+        return out
+
+    def dirs(self, kind: str | None = None) -> list[str]:
+        return [f["path"] for f in self.folder_list() if kind is None or f["kind"] == kind]
+
+    def find_folder(self, name_or_path: str, kind: str) -> str:
+        """A folder of this kind by its name (any case) or path; the path as given when nothing matches."""
+        for f in self.folder_list():
+            if f["kind"] == kind and (f["name"].lower() == name_or_path.lower() or f["path"] == name_or_path):
+                return f["path"]
+        return name_or_path
+
     @property
     def settings_file(self) -> Path:
         return Path(self.config_dir) / "settings.json"
 
     def public(self) -> dict:
         data = asdict(self)
+        data["folders"] = self.folder_list()
         for k in SECRET_FIELDS:
             data[k] = "set" if data[k] else ""
         return data
@@ -98,9 +127,39 @@ class Settings:
                     value = max(0, int(value))
                 except (TypeError, ValueError):
                     raise ValueError("Keep cache for must be a number of days (0 = until sorted or cleared).")
+            if key == "folders":
+                value = _clean_folders(value)
+                # The single-folder fields follow the list, for anything that still reads them.
+                self.source_dirs = [f["path"] for f in value if f["kind"] == "unsorted"]
+                self.movies_dir = next((f["path"] for f in value if f["kind"] == "movies"), "")
+                self.tv_dir = next((f["path"] for f in value if f["kind"] == "tv"), "")
             if key == "source_dirs" and isinstance(value, str):
                 value = _split(value)
             setattr(self, key, value)
+
+
+def _clean_folders(value) -> list[dict]:
+    if not isinstance(value, list):
+        raise ValueError("folders must be a list")
+    out, seen, names = [], set(), set()
+    for f in value:
+        path = str(f.get("path") or "").strip().rstrip("/\\") or ("/" if str(f.get("path") or "").strip() else "")
+        if not path:
+            continue  # an empty row in the form
+        kind = f.get("kind") or "unsorted"
+        if kind not in FOLDER_KINDS:
+            raise ValueError(f"A folder must be Unsorted, Movies or TV shows, not {kind!r}.")
+        if path in seen:
+            raise ValueError(f"{path} is listed twice.")
+        seen.add(path)
+        name = str(f.get("name") or "").strip() or Path(path).name or path
+        if name.lower() in names:
+            raise ValueError(f"Two folders are called {name!r}; give each its own name.")
+        names.add(name.lower())
+        out.append({"name": name, "path": path, "kind": kind})
+    if not out:
+        raise ValueError("Add at least one folder.")
+    return out
 
 
 def load_settings() -> Settings:
@@ -126,6 +185,8 @@ def load_settings() -> Settings:
         try:
             saved = json.loads(s.settings_file.read_text())
             saved.pop("provider", None)  # older versions saved the demo's MM_PROVIDER=fake here and it stuck
+            if not saved.get("folders"):
+                saved.pop("folders", None)  # not set up yet: built from the single-folder fields
             s.update(saved)
         except (ValueError, OSError):
             pass

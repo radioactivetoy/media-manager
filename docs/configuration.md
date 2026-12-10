@@ -15,6 +15,10 @@ Settings come from three places, later ones winning:
 | `MM_SOURCE_DIRS` | `/media/incoming` | incoming folders, comma separated |
 | `MM_MOVIES_DIR` | `/media/movies` | movie library |
 | `MM_TV_DIR` | `/media/tv` | TV library |
+
+These three only set the starting folders. Once you save the **Folders** list in Settings (any number of folders,
+each with a name and a type: `unsorted`, `movies` or `tv`), it is kept in `settings.json` as `folders` and wins
+over these variables.
 | `MM_CONFIG_DIR` | `/config` | where settings, login and history live |
 | `MM_MODE` | `move` | `move`, `hardlink` or `copy` |
 | `MM_MOVIE_PROVIDER` | `auto` | `tmdb`, `tvdb`, `trakt`, `omdb`, `anilist` |

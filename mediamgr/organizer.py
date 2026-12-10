@@ -169,6 +169,27 @@ class Organizer:
             used.add(name)
             ops.append(Op("subtitle", str(dst_video.with_name(name)), src=str(sp)))
 
+    def library(self, job, kind: str, src: Path) -> Path:
+        """Where this video goes: the library it is already in, the one picked for this sort, or the only one."""
+        from .config import KIND_NAMES
+        libs = [Path(d) for d in self.s.dirs(kind)]
+        label = KIND_NAMES[kind]
+        if not libs:
+            raise PlanError(f"There is no {label} library. Add one in Settings, under Folders.")
+        want = job.get("library")
+        if want:
+            for lib in libs:
+                if lib.resolve() == Path(want).resolve():
+                    return lib
+            raise PlanError(f"{want} is not one of your {label} libraries.")
+        rsrc = src.resolve()
+        for lib in libs:
+            if rsrc.is_relative_to(lib.resolve()):
+                return lib
+        if len(libs) == 1:
+            return libs[0]
+        raise PlanError(f"You have {len(libs)} {label} libraries: choose one at the top, next to Sort selected.")
+
     def _plan_movie(self, job, src: Path, provider) -> Plan:
         m = self.providers.movie(job["provider"], job["id"])
         template = self.templates(job.get("preset"))[0]
@@ -179,13 +200,14 @@ class Organizer:
             rel = naming.render(template, **fields)
         except (KeyError, ValueError, IndexError) as e:
             raise PlanError(f"The movie naming doesn't work: {e}. Fix it in Settings.") from None
-        dst = Path(self.s.movies_dir) / (rel + src.suffix.lower())
+        lib = self.library(job, "movies", src)
+        dst = lib / (rel + src.suffix.lower())
         if job.get("part"):
             dst = dst.with_name(f"{dst.stem} - part{job['part']}{dst.suffix}")
         folder = dst.parent
         plan = Plan(job, f"{m.title} ({m.year})" if m.year else m.title, str(dst), poster=thumb_url(m.poster_url),
                     warnings=warnings)
-        flat = folder == Path(self.s.movies_dir)  # no movie folder: pictures are named after the file
+        flat = folder == lib  # no movie folder: pictures are named after the file
         if folder.is_dir():
             for other in folder.iterdir():
                 if (other.is_file() and other.suffix.lower() in VIDEO_EXTS and not _same_file(other, src)
@@ -237,11 +259,12 @@ class Organizer:
             rel = naming.render(template, **fields)
         except (KeyError, ValueError, IndexError) as e:
             raise PlanError(f"The episode naming doesn't work: {e}. Fix it in Settings.") from None
-        dst = Path(self.s.tv_dir) / (rel + src.suffix.lower())
+        lib = self.library(job, "tv", src)
+        dst = lib / (rel + src.suffix.lower())
         # The show's folder is the first folder named after the show (A to Z presets put a letter folder above it).
         segs = template.split("/")[:-1]
         idx = next((i for i, seg in enumerate(segs) if "{show" in seg), None)
-        show_root = Path(self.s.tv_dir) / naming.render("/".join(segs[:idx + 1]), **fields) if idx is not None else dst.parent
+        show_root = lib / naming.render("/".join(segs[:idx + 1]), **fields) if idx is not None else dst.parent
         plan = Plan(job, f"{show.title} S{season:02d}E{naming.episode_code(episodes)}" + (f" {ep_title}" if ep_title else ""),
                     str(dst), warnings=warnings, poster=thumb_url(show.poster_url))
         code = f"S{season:02d}E{episodes[0]:02d}"
@@ -307,6 +330,35 @@ class Organizer:
             backup.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(old, backup)
             done.append({"kind": "backup", "action": "replaced", "dst": str(old), "backup": str(backup)})
+        roots = {Path(d).resolve() for d in self.s.dirs()}
+        src_video = Path(plan.job["path"])
+        # Already in a library (refresh): it moves when it goes to another library or its name changed, whatever
+        # the sort mode, together with its own files (nfo, thumb, subtitles); else only its metadata is rewritten.
+        relocate = refresh and any(r for r in roots if src_video.resolve().is_relative_to(r)) \
+            and Path(plan.target).resolve() != src_video.resolve()
+
+        def carry_sidecars(old: Path, new: Path):
+            for f in sorted(old.parent.iterdir()) if old.parent.is_dir() else []:
+                rest = f.name[len(old.stem):]
+                if (f.is_file() and f != old and f.name.startswith(old.stem) and rest[:1] in (".", "-")
+                        and f.suffix.lower() not in VIDEO_EXTS):
+                    target = new.with_name(new.stem + rest)
+                    if target.exists():
+                        continue
+                    done.append({"kind": "sidecar", "action": self._transfer(f, target, "move"), "src": str(f),
+                                 "dst": str(target)})
+
+        def clear_left(folder: Path):
+            """The old folder of a moved title: once no video is left, its artwork goes too (undo restores it)."""
+            if not folder.is_dir() or folder.resolve() in roots:
+                return
+            if any(x.is_file() and x.suffix.lower() in VIDEO_EXTS for x in folder.rglob("*")):
+                return
+            for f in sorted(folder.iterdir()):
+                if f.is_file() and self.ARTWORK_RE.match(f.name):
+                    replace(f)
+                    f.unlink()
+            self._prune(folder)
         if plan.conflict:
             return {"status": "skipped", "title": plan.title, "target": plan.target, "warnings": warnings, "ops": []}
         provider = self.providers.get(plan.provider)
@@ -319,8 +371,10 @@ class Organizer:
                             continue
                         warnings.append(f"kept existing {dst.name}")
                         continue
-                    action = self._transfer(Path(op.src), dst, mode)
+                    action = self._transfer(Path(op.src), dst, "move" if relocate else mode)
                     done.append({"kind": op.kind, "action": action, "src": op.src, "dst": str(dst)})
+                    if relocate and op.kind == "video":
+                        carry_sidecars(Path(op.src), dst)
                 elif op.kind == "nfo":
                     existed = dst.exists()
                     if existed:
@@ -359,7 +413,12 @@ class Organizer:
                     return {"status": "error", "title": plan.title, "target": plan.target,
                             "warnings": warnings + [f"{e.strerror}: {op.src}"], "ops": done}
                 warnings.append(f"{op.kind} {dst.name}: {e.strerror}")
-        entry = {"id": entry_id, "time": time.time(), "mode": mode, "title": plan.title, "refresh": refresh,
+        if relocate:
+            clear_left(src_video.parent)
+            if plan.job.get("kind") == "tv":
+                clear_left(src_video.parent.parent)
+        entry = {"id": entry_id, "time": time.time(), "mode": "move" if relocate else mode, "title": plan.title,
+                 "refresh": refresh,
                  "source": plan.job["path"], "target": plan.target, "ops": done}
         self._journal(entry)
         return {"status": "done", "id": entry["id"], "title": plan.title, "target": plan.target,
@@ -441,8 +500,7 @@ class Organizer:
 
     def _prune(self, folder: Path):
         """Remove now-empty folders up to (not including) the library roots."""
-        roots = {Path(self.s.movies_dir).resolve(), Path(self.s.tv_dir).resolve()}
-        roots |= {Path(d).resolve() for d in self.s.source_dirs}
+        roots = {Path(d).resolve() for d in self.s.dirs()}
         folder = folder.resolve()
         while folder not in roots and folder != folder.parent and folder.exists():
             try:
