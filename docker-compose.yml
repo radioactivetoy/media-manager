@@ -1,0 +1,22 @@
+# Change the left side of each volume to your NAS paths.
+# Put incoming and the libraries on the SAME dataset/share if you want instant moves and hardlinks.
+services:
+  mediamgr:
+    build: .
+    image: mediamgr:latest
+    container_name: mediamgr
+    restart: unless-stopped
+    user: "568:568"          # UID:GID that should own the sorted files (TrueNAS apps user = 568)
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Europe/Madrid
+      TMDB_API_KEY: ""       # free key from themoviedb.org; needed for movies (TV works without it via TVmaze)
+      MM_MODE: move          # move | hardlink | copy
+      # MM_AUTH_USER: admin  # optional basic auth for the web UI
+      # MM_AUTH_PASSWORD: change-me
+    volumes:
+      - ./config:/config
+      - /mnt/tank/media/downloads:/media/incoming
+      - /mnt/tank/media/movies:/media/movies
+      - /mnt/tank/media/tv:/media/tv

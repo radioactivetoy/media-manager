@@ -1,0 +1,353 @@
+"""Plan and carry out the rename/move of a matched video plus its subtitles, extras, .nfo files and artwork."""
+from __future__ import annotations
+
+import errno
+import json
+import os
+import re
+import shutil
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import naming, nfo
+from .config import Settings
+from .providers import Providers, ProviderError
+from .scanner import SUB_EXTS, VIDEO_EXTS
+
+LANGS = {
+    "english": "en", "eng": "en", "spanish": "es", "spa": "es", "castellano": "es", "espanol": "es", "español": "es",
+    "latino": "es-419", "french": "fr", "fre": "fr", "fra": "fr", "francais": "fr", "german": "de", "ger": "de",
+    "deu": "de", "italian": "it", "ita": "it", "portuguese": "pt", "por": "pt", "brazilian": "pt-BR", "dutch": "nl",
+    "nld": "nl", "japanese": "ja", "jpn": "ja", "korean": "ko", "kor": "ko", "chinese": "zh", "chi": "zh",
+    "zho": "zh", "russian": "ru", "rus": "ru", "polish": "pl", "pol": "pl", "swedish": "sv", "swe": "sv",
+    "norwegian": "no", "nor": "no", "danish": "da", "dan": "da", "finnish": "fi", "fin": "fi", "catalan": "ca",
+    "cat": "ca", "arabic": "ar", "ara": "ar", "turkish": "tr", "tur": "tr", "greek": "el", "hebrew": "he",
+    "hungarian": "hu", "czech": "cs", "romanian": "ro",
+}
+TWO_LETTER = set(v for v in LANGS.values() if len(v) == 2) | {"en", "es", "fr", "de", "it", "pt", "nl", "ja"}
+
+
+class PlanError(Exception):
+    pass
+
+
+@dataclass
+class Op:
+    kind: str  # video | subtitle | extra | nfo | image
+    dst: str
+    src: str | None = None
+    url: str | None = None
+    content: bytes | None = None
+    shared: bool = False  # show-level file other episodes also want: never overwrite, never undo-delete
+    exists: bool = False
+
+    def to_dict(self) -> dict:
+        return {"kind": self.kind, "src": self.src, "dst": self.dst, "url": self.url, "exists": self.exists,
+                "shared": self.shared}
+
+
+@dataclass
+class Plan:
+    job: dict
+    title: str
+    target: str
+    ops: list[Op] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    provider: str = ""
+    duplicate: str | None = None  # the library already holds another copy of this movie/episode
+
+    @property
+    def conflict(self) -> bool:
+        video = self.ops[0]
+        return bool(self.duplicate) or (video.exists and not _same_file(video.src, video.dst))
+
+    def to_dict(self) -> dict:
+        return {"source": self.job["path"], "title": self.title, "target": self.target, "conflict": self.conflict,
+                "duplicate": self.duplicate,
+                "warnings": self.warnings, "ops": [o.to_dict() for o in self.ops]}
+
+
+def _same_file(a, b) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def subtitle_suffix(sub: Path, video: Path) -> str:
+    """'.en', '.en.sdh', '.es.forced' ... taken from what follows the video name or from 'Subs/2_English.srt'."""
+    stem = sub.stem
+    rest = stem[len(video.stem):] if stem.lower().startswith(video.stem.lower()) else stem
+    tokens = [t for t in re.split(r"[\W_]+", rest.lower()) if t]
+    lang = next((LANGS.get(t) or (t if t in TWO_LETTER else None) for t in tokens if LANGS.get(t) or t in TWO_LETTER), None)
+    flags = [f for f in ("sdh", "forced", "cc") if f in tokens or (f == "sdh" and "hi" in tokens)]
+    parts = ([lang] if lang else []) + flags
+    return ("." + ".".join(parts)) if parts else ""
+
+
+def _image_ext(data: bytes) -> str:
+    if data.startswith(b"\x89PNG"):
+        return ".png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return ".jpg"
+
+
+class Organizer:
+    def __init__(self, settings: Settings, providers: Providers):
+        self.s = settings
+        self.providers = providers
+
+    # ---------------------------------------------------------------- planning
+    def plan(self, job: dict) -> Plan:
+        src = Path(job["path"])
+        if not src.is_file():
+            raise PlanError(f"source file is gone: {src}")
+        provider = self.providers.get(job["provider"])
+        if job["kind"] == "movie":
+            plan = self._plan_movie(job, src, provider)
+        else:
+            plan = self._plan_episode(job, src, provider)
+        plan.provider = provider.name
+        for op in plan.ops:
+            op.exists = Path(op.dst).exists()
+        if plan.duplicate:
+            plan.warnings.append(f"The library already has a copy: {Path(plan.duplicate).name}. Skipped; remove that one first to replace it.")
+        elif plan.conflict:
+            plan.warnings.append("A different file already exists at the target; it will be skipped.")
+        return plan
+
+    def _subs(self, job, src: Path, dst_video: Path, ops: list[Op]):
+        used = set()
+        for s in job.get("subtitles", []):
+            sp = Path(s)
+            if not sp.is_file() or sp.suffix.lower() not in SUB_EXTS:
+                continue
+            suffix = subtitle_suffix(sp, src)
+            name, n = f"{dst_video.stem}{suffix}{sp.suffix.lower()}", 1
+            while name in used:  # e.g. two "English" subs: second becomes .en.2.srt
+                n += 1
+                name = f"{dst_video.stem}{suffix}.{n}{sp.suffix.lower()}"
+            used.add(name)
+            ops.append(Op("subtitle", str(dst_video.with_name(name)), src=str(sp)))
+
+    def _plan_movie(self, job, src: Path, provider) -> Plan:
+        m = provider.movie(job["id"])
+        rel = naming.render(self.s.movie_template, title=m.title, year=m.year or "", edition=job.get("edition") or "")
+        dst = Path(self.s.movies_dir) / (rel + src.suffix.lower())
+        if job.get("part"):
+            dst = dst.with_name(f"{dst.stem} - part{job['part']}{dst.suffix}")
+        folder = dst.parent
+        plan = Plan(job, f"{m.title} ({m.year})" if m.year else m.title, str(dst))
+        if folder.is_dir():
+            for other in folder.iterdir():
+                if (other.is_file() and other.suffix.lower() in VIDEO_EXTS and not _same_file(other, src)
+                        and other != dst and not (job.get("part") and " - part" in other.stem)):
+                    plan.duplicate = str(other)
+                    break
+        plan.ops.append(Op("video", str(dst), src=str(src)))
+        self._subs(job, src, dst, plan.ops)
+        for e in job.get("extras", []):
+            ep = Path(e["path"])
+            plan.ops.append(Op("extra", str(folder / e["type"] / naming.clean(ep.name)), src=str(ep)))
+        if self.s.write_nfo:
+            nfo_dst = dst.with_suffix(".nfo") if not job.get("part") else folder / "movie.nfo"
+            plan.ops.append(Op("nfo", str(nfo_dst), content=nfo.movie_nfo(m), shared=bool(job.get("part"))))
+        if self.s.download_images:
+            for kind, url in (("poster", m.poster_url), ("fanart", m.fanart_url)):
+                if url:
+                    plan.ops.append(Op("image", str(folder / kind), url=url, shared=True))
+        if not m.year:
+            plan.warnings.append("The site has no release year for this movie.")
+        return plan
+
+    def _plan_episode(self, job, src: Path, provider) -> Plan:
+        show = provider.show(job["id"])
+        season = job.get("season")
+        episodes = list(job.get("episodes") or [])
+        warnings = []
+        if job.get("air_date") and not episodes:
+            ep = provider.episode_by_date(show.id, job["air_date"])
+            if ep and ep.episode:
+                season, episodes = ep.season, [ep.episode]
+            else:
+                raise PlanError(f"No episode of {show.title} aired on {job['air_date']} (or {provider.name} cannot look up by date).")
+        if season is None or not episodes:
+            raise PlanError("Season and episode number are needed for TV episodes.")
+        metas = [provider.episode(show.id, season, e) for e in episodes]
+        if not all(x.title for x in metas):
+            warnings.append(f"{provider.name} has no data for some of S{season:02d}E{naming.episode_code(episodes)}; "
+                            "check the numbering (anime absolute numbers often need a season).")
+        ep_title = " & ".join(dict.fromkeys(x.title for x in metas if x.title))
+        rel = naming.episode_path(self.s.episode_template, show.title, show.year, season, episodes, ep_title)
+        dst = Path(self.s.tv_dir) / (rel + src.suffix.lower())
+        show_root = Path(self.s.tv_dir) / rel.split("/")[0]
+        plan = Plan(job, f"{show.title} S{season:02d}E{naming.episode_code(episodes)}" + (f" {ep_title}" if ep_title else ""),
+                    str(dst), warnings=warnings)
+        code = f"S{season:02d}E{episodes[0]:02d}"
+        if dst.parent.is_dir():
+            for other in dst.parent.iterdir():
+                if (other.is_file() and other.suffix.lower() in VIDEO_EXTS and other != dst and code in other.name
+                        and not _same_file(other, src)):
+                    plan.duplicate = str(other)
+                    break
+        plan.ops.append(Op("video", str(dst), src=str(src)))
+        self._subs(job, src, dst, plan.ops)
+        if self.s.write_nfo:
+            plan.ops.append(Op("nfo", str(dst.with_suffix(".nfo")), content=nfo.episode_nfo(show, metas)))
+            plan.ops.append(Op("nfo", str(show_root / "tvshow.nfo"), content=nfo.show_nfo(show), shared=True))
+        if self.s.download_images:
+            for kind, url in (("poster", show.poster_url), ("fanart", show.fanart_url)):
+                if url:
+                    plan.ops.append(Op("image", str(show_root / kind), url=url, shared=True))
+            if show.season_posters.get(season):
+                name = "season-specials-poster" if season == 0 else f"season{season:02d}-poster"
+                plan.ops.append(Op("image", str(show_root / name), url=show.season_posters[season], shared=True))
+            if metas[0].still_url:
+                plan.ops.append(Op("image", str(dst.with_name(dst.stem + "-thumb")), url=metas[0].still_url))
+        return plan
+
+    # --------------------------------------------------------------- executing
+    def _transfer(self, src: Path, dst: Path, mode: str) -> str:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if mode == "move":
+            try:
+                os.rename(src, dst)
+                return "moved"
+            except OSError as e:
+                if e.errno != errno.EXDEV:
+                    raise
+                shutil.move(str(src), str(dst))
+                return "moved"
+        if mode == "hardlink":
+            try:
+                os.link(src, dst)
+                return "linked"
+            except OSError as e:
+                if e.errno not in (errno.EXDEV, errno.EPERM, errno.ENOTSUP if hasattr(errno, "ENOTSUP") else errno.EPERM):
+                    raise
+        shutil.copy2(src, dst)
+        return "copied"
+
+    def execute(self, plan: Plan, mode: str | None = None) -> dict:
+        mode = mode or self.s.mode
+        done, warnings = [], list(plan.warnings)
+        if plan.conflict:
+            return {"status": "skipped", "title": plan.title, "target": plan.target, "warnings": warnings, "ops": []}
+        provider = self.providers.get(plan.provider)
+        for op in plan.ops:
+            dst = Path(op.dst)
+            try:
+                if op.kind in ("video", "subtitle", "extra"):
+                    if dst.exists():
+                        if op.kind == "video" and _same_file(op.src, dst):
+                            continue
+                        warnings.append(f"kept existing {dst.name}")
+                        continue
+                    action = self._transfer(Path(op.src), dst, mode)
+                    done.append({"kind": op.kind, "action": action, "src": op.src, "dst": str(dst)})
+                elif op.kind == "nfo":
+                    if dst.exists() and op.shared:
+                        continue
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    dst.write_bytes(op.content)
+                    done.append({"kind": "nfo", "action": "created", "dst": str(dst), "shared": op.shared})
+                elif op.kind == "image":
+                    if any(dst.with_suffix(x).exists() for x in (".jpg", ".png", ".webp")):
+                        continue
+                    data = provider.image(op.url)
+                    out = dst.with_name(dst.name + _image_ext(data))
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    out.write_bytes(data)
+                    done.append({"kind": "image", "action": "created", "dst": str(out), "shared": op.shared})
+            except ProviderError as e:
+                warnings.append(str(e))
+            except OSError as e:
+                if op.kind == "video":
+                    return {"status": "error", "title": plan.title, "target": plan.target,
+                            "warnings": warnings + [f"{e.strerror}: {op.src}"], "ops": done}
+                warnings.append(f"{op.kind} {dst.name}: {e.strerror}")
+        entry = {"id": uuid.uuid4().hex[:12], "time": time.time(), "mode": mode, "title": plan.title,
+                 "source": plan.job["path"], "target": plan.target, "ops": done}
+        self._journal(entry)
+        return {"status": "done", "id": entry["id"], "title": plan.title, "target": plan.target,
+                "warnings": warnings, "ops": done}
+
+    # ----------------------------------------------------------------- history
+    @property
+    def journal_path(self) -> Path:
+        return Path(self.s.config_dir) / "history.jsonl"
+
+    def _journal(self, entry: dict):
+        self.journal_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.journal_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+
+    def history(self, limit: int = 200) -> list[dict]:
+        if not self.journal_path.exists():
+            return []
+        lines = self.journal_path.read_text(encoding="utf-8").splitlines()
+        return [json.loads(x) for x in lines[-limit:]][::-1]
+
+    def undo(self, entry_id: str) -> dict:
+        entries = self.history(limit=100000)
+        entry = next((e for e in entries if e["id"] == entry_id), None)
+        if not entry:
+            raise PlanError("No such history entry")
+        if entry.get("undone"):
+            raise PlanError("Already undone")
+        problems = []
+        for op in reversed(entry["ops"]):
+            dst = Path(op["dst"])
+            try:
+                if op["action"] == "moved":
+                    if Path(op["src"]).exists():
+                        problems.append(f"not restoring {dst.name}: something is back at the source path")
+                        continue
+                    Path(op["src"]).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(dst), op["src"])
+                elif op["action"] in ("linked", "copied") or (op["action"] == "created" and not op.get("shared")):
+                    dst.unlink(missing_ok=True)
+                self._prune(dst.parent)
+            except OSError as e:
+                problems.append(f"{dst.name}: {e.strerror}")
+        # Show/movie artwork and tvshow.nfo are shared by every episode or part; once no video is left
+        # in that folder, remove the ones this app writes (whichever sort created them).
+        for folder in {Path(op["dst"]).parent for op in entry["ops"] if op.get("shared")}:
+            self._remove_orphan_artwork(folder)
+        self._mark_undone(entry_id)
+        return {"status": "undone", "title": entry["title"], "problems": problems}
+
+    ARTWORK_RE = re.compile(r"^(poster|fanart|season\d+-poster|season-specials-poster)\.(jpg|png|webp)$|^(tvshow|movie)\.nfo$")
+
+    def _remove_orphan_artwork(self, folder: Path):
+        if not folder.is_dir() or any(p.is_file() and p.suffix.lower() in VIDEO_EXTS for p in folder.rglob("*")):
+            return
+        for f in folder.iterdir():
+            if f.is_file() and self.ARTWORK_RE.match(f.name):
+                f.unlink()
+        self._prune(folder)
+
+    def _mark_undone(self, entry_id):
+        lines = self.journal_path.read_text(encoding="utf-8").splitlines()
+        out = []
+        for line in lines:
+            e = json.loads(line)
+            if e["id"] == entry_id:
+                e["undone"] = True
+            out.append(json.dumps(e))
+        self.journal_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+    def _prune(self, folder: Path):
+        """Remove now-empty folders up to (not including) the library roots."""
+        roots = {Path(self.s.movies_dir).resolve(), Path(self.s.tv_dir).resolve()}
+        roots |= {Path(d).resolve() for d in self.s.source_dirs}
+        folder = folder.resolve()
+        while folder not in roots and folder != folder.parent and folder.exists():
+            try:
+                folder.rmdir()
+            except OSError:
+                break
+            folder = folder.parent
