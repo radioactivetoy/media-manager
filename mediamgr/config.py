@@ -52,7 +52,9 @@ class Settings:
 
     def save(self) -> None:
         self.settings_file.parent.mkdir(parents=True, exist_ok=True)
-        self.settings_file.write_text(json.dumps(asdict(self), indent=2))
+        data = asdict(self)
+        data.pop("provider", None)  # MM_PROVIDER is an environment-only override; never pin it in the file
+        self.settings_file.write_text(json.dumps(data, indent=2))
 
     def update(self, changes: dict) -> None:
         for key, value in changes.items():
@@ -90,7 +92,9 @@ def load_settings() -> Settings:
     s.language = env.get("MM_LANGUAGE", s.language)
     if s.settings_file.exists():
         try:
-            s.update(json.loads(s.settings_file.read_text()))
+            saved = json.loads(s.settings_file.read_text())
+            saved.pop("provider", None)  # older versions saved the demo's MM_PROVIDER=fake here and it stuck
+            s.update(saved)
         except (ValueError, OSError):
             pass
     return s

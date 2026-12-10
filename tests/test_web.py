@@ -69,3 +69,15 @@ def test_artwork_explained_and_demo_fallback(service, media, monkeypatch):
     service.settings.provider = "auto"
     assert service.providers.choice("movie") == "fake"
     assert service.providers.choice("tv") == "tvmaze"
+
+
+def test_saved_settings_never_pin_global_provider(tmp_path, monkeypatch):
+    import json
+    from mediamgr.config import load_settings
+    monkeypatch.setenv("MM_CONFIG_DIR", str(tmp_path))
+    monkeypatch.delenv("MM_PROVIDER", raising=False)
+    (tmp_path / "settings.json").write_text(json.dumps({"provider": "fake", "fanart_api_key": "abc"}))
+    s = load_settings()
+    assert s.provider == "auto" and s.fanart_api_key == "abc"
+    s.save()
+    assert "provider" not in json.loads((tmp_path / "settings.json").read_text())
